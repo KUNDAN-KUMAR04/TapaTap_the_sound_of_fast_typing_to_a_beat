@@ -1,0 +1,749 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>TypeAlong: practise typing with songs</title>
+<style>
+:root{color-scheme:light;--bg:#eef0fb;--card:#fff;--ink:#1d1b4b;--dim:#8a89ad;--hi:#5b3df5;--ok:#0a8a5f;--bad:#d61f55}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#15132e;--card:#211e45;--ink:#eeedff;--dim:#8d8ab8;--hi:#a795ff;--ok:#4bd6a4;--bad:#ff6f98}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{display:grid;grid-template-columns:260px minmax(0,1fr) 260px;grid-template-areas:"head head head" "left stage right";gap:20px;padding:16px 24px;align-items:start}
+header{grid-area:head}.left{grid-area:left}.stage{grid-area:stage;text-align:center}.right{grid-area:right}
+aside{display:flex;flex-direction:column;gap:10px;min-width:0}
+aside h2{margin:0;font-size:1.1rem}
+aside input,aside select{width:100%;min-width:0}
+.url{flex:1;max-width:640px}
+h1{margin:0}
+#offset{width:5em}
+.bar{justify-content:center;align-items:center;gap:16px}
+@media(max-width:1000px){main{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "stage" "left" "right";padding:12px}}
+input,textarea,button,select{font:inherit;color:inherit;background:var(--card);border:2px solid var(--dim);border-radius:8px;padding:10px}
+button{cursor:pointer;background:var(--hi);border-color:var(--hi);color:var(--bg)}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}
+.row input,.row select{flex:1;min-width:0}
+#video{aspect-ratio:16/9;background:#000;width:100%;max-width:calc(50vh * 16 / 9);margin:auto;border-radius:10px;overflow:hidden}
+#video iframe{width:100%;height:100%}
+.line{font:600 1.7rem/1.5 ui-monospace,monospace;margin:14px 0;min-height:2.5em}
+.line span{color:var(--dim)}.line .ok{color:var(--ok)}.line .bad{color:var(--bad);text-decoration:underline}
+.line .cur{border-bottom:3px solid var(--hi)}
+#next{color:var(--dim)}
+#type{width:100%;font-size:1.2rem}
+textarea{width:100%;height:140px}
+header,footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap;align-items:center}
+#songs{list-style:none;padding:0}
+#songs li{display:flex;gap:8px;margin:8px 0}
+#songs button:first-child{flex:1;text-align:left;background:var(--card);color:var(--ink)}
+.tools{justify-content:center;align-items:center}
+#board div{display:flex;justify-content:center;gap:4px;margin:4px}
+#board kbd{width:2.1em;padding:4px 0;border:1px solid var(--dim);border-radius:5px;background:var(--card)}
+#board kbd.miss{border-color:var(--bad);color:var(--bad)}#board kbd.go{background:var(--hi);color:var(--bg)}
+.focus aside{display:none}.focus main{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "stage"}
+:root[data-theme=light]{color-scheme:light;--bg:#eef0fb;--card:#fff;--ink:#1d1b4b;--dim:#8a89ad;--hi:#5b3df5;--ok:#0a8a5f;--bad:#d61f55}
+:root[data-theme=dark]{color-scheme:dark;--bg:#15132e;--card:#211e45;--ink:#eeedff;--dim:#8d8ab8;--hi:#a795ff;--ok:#4bd6a4;--bad:#ff6f98}
+#music{font-size:1.5rem;font-weight:700;color:var(--hi);margin:8px}
+#music b{display:inline-block;font-size:2.2rem;animation:beat .6s infinite alternate}
+@keyframes beat{to{transform:translateY(-8px) scale(1.15)}}
+@media(prefers-reduced-motion:reduce){#music b{animation:none}}
+</style>
+</head>
+<body>
+<main>
+<header><h1>TypeAlong</h1><div class="row url"><input id="url" placeholder="Paste a YouTube link" aria-label="YouTube link"><select id="kind" aria-label="Video type" style="flex:none"><option value="song">Song</option><option value="talk">Lecture or conversation</option></select><button id="load">Load song</button></div></header>
+
+<aside class="left">
+<h2>Song setup</h2>
+<input id="q" placeholder="Song name and artist" aria-label="Song name and artist">
+<button id="find">Find lyrics</button>
+<select id="results" aria-label="Lyrics matches"><option>No lyrics searched yet</option></select>
+<label for="lang">Lyrics language first</label>
+<select id="lang"><option value="Auto">Auto detect</option><option>English</option><option>Hindi or Marathi</option><option>Bengali</option><option>Punjabi</option><option>Gujarati</option><option>Odia</option><option>Tamil</option><option>Telugu</option><option>Kannada</option><option>Malayalam</option><option>Romanised or other Latin</option><option>Other script</option></select>
+<div><b>Free translation today</b>
+<progress id="meter" max="5000" value="0" style="width:100%"></progress>
+<div id="left" role="status"></div>
+<label>My own daily limit <input type="number" id="cap" min="0" step="500" placeholder="none"></label>
+<label>Warn me at % <input type="number" id="warn" min="10" max="100" step="5" value="80"></label>
+<label>Email for a bigger MyMemory allowance (optional) <input type="email" id="mail"></label>
+<button id="backup">Set up backup translator</button>
+<small id="backupmsg" role="status">For desktop Chrome or Edge. Takes over if MyMemory stops.</small>
+<details><summary>Usage history</summary><div id="hist" style="white-space:pre-line"></div></details></div>
+<label><input type="checkbox" id="useai"> Use AI translation</label>
+<label for="mine">Show meaning in my language</label>
+<select id="mine"><option value="">Off</option><option value="en">English</option><optgroup label="North"><option value="hi">Hindi: UP, Bihar, Delhi, MP, Rajasthan</option><option value="pa">Punjabi: Punjab</option><option value="ur">Urdu: J&K, Telangana, UP</option></optgroup><optgroup label="South"><option value="te">Telugu: Andhra Pradesh, Telangana</option><option value="ta">Tamil: Tamil Nadu, Puducherry</option><option value="kn">Kannada: Karnataka</option><option value="ml">Malayalam: Kerala</option></optgroup><optgroup label="West"><option value="mr">Marathi: Maharashtra</option><option value="gu">Gujarati: Gujarat</option><option value="kok">Konkani: Goa</option></optgroup><optgroup label="East and Northeast"><option value="bn">Bengali: West Bengal, Tripura</option><option value="or">Odia: Odisha</option><option value="as">Assamese: Assam</option></optgroup></select>
+<label for="mode">Show lyrics as</label>
+<select id="mode"><option value="english">English translation</option><option value="roman" selected>Hinglish, Tanglish, Tenglish</option><option value="hi">Meaning in Hinglish, English letters</option><option value="mr">Meaning in Marathi, English letters</option><option value="gu">Meaning in Gujarati, English letters</option><option value="pa">Meaning in Punjabi, English letters</option><option value="bn">Meaning in Bengali, English letters</option><option value="or">Meaning in Odia, English letters</option><option value="as">Meaning in Assamese, English letters</option><option value="te">Meaning in Tenglish</option><option value="ta">Meaning in Tanglish</option><option value="kn">Meaning in Kanglish</option><option value="ml">Meaning in Manglish</option><option value="original">Original</option></select>
+<details id="tbox"><summary>Add a transcript (lectures, talks)</summary>
+<p>On YouTube, open the video's description, choose Show transcript, then copy it all. SRT or VTT text also works.</p>
+<textarea id="tx" aria-label="Transcript"></textarea><button id="usetx">Use transcript</button></details>
+<button id="save">Save this song</button>
+<details><summary>Add your own lyrics</summary>
+<p>Paste timed (LRC) or plain lyrics, one line each.</p>
+<textarea id="own" aria-label="Your lyrics"></textarea><button id="use">Use these lyrics</button>
+<p>No timing? Load the video, paste the lines, start, then tap as each line begins.</p>
+<button id="tapstart">Start tap timing</button> <button id="tapline" hidden>Tap</button></details>
+</aside>
+
+<div class="stage" id="practice">
+<div class="row tools">
+<label>Test <select id="limit"><option value="0">Whole song</option><option value="30">30 seconds</option><option value="60">1 minute</option><option value="120">2 minutes</option></select></label>
+<span id="clock" role="timer"></span>
+<select id="lesson" aria-label="Typing lessons"><option value="">Lessons</option><option value="asdfghjkl">Home row</option><option value="qwertyuiop">Top row</option><option value="zxcvbnm">Bottom row</option><option value="1234567890">Numbers</option></select>
+<button id="words">Practise without a song</button><button id="prev">Previous video</button><button id="nextv">Next video</button><button id="again">Restart (Esc)</button><button id="focus">Focus mode</button><button id="theme">Light / dark</button>
+<label><input type="checkbox" id="sound"> Key sounds</label></div>
+<div id="video"></div>
+<p id="msg" role="status">Paste a YouTube link and load your song.</p>
+<p><span id="found"></span> <button id="swap" hidden></button></p>
+<progress id="bar" max="1" value="0" aria-label="Time left in this line" style="width:100%"></progress>
+<div id="music" role="status" hidden><b aria-hidden="true">♫</b> <span></span></div>
+<div class="line" id="line"></div>
+<div id="orig"></div>
+<div id="meaning" dir="auto" style="font-size:1.2rem;color:var(--hi)"></div>
+<div id="next"></div>
+<input id="type" placeholder="Type along with the song" aria-label="Type the line" autocomplete="off" autocapitalize="off" spellcheck="false">
+<div id="board" aria-hidden="true"></div>
+<details><summary>Full transcript</summary><button id="dl">Download transcript</button>
+<div id="all" dir="auto" style="max-height:320px;overflow:auto;text-align:left"></div></details>
+<div class="row bar">
+<span id="stats">Speed 0 WPM, accuracy 100%</span>
+<button id="done">Show my result</button>
+<button id="replay">Replay line</button>
+<button id="tap" title="Click the moment you hear this line begin">This line starts now</button>
+<label>Typing style <select id="style">
+<option value="follow">Follow the song</option><option value="wait">Wait for me</option><option value="loop">Repeat line until typed</option><option value="free">Free typing</option></select></label>
+<label>Song speed <select id="rate"><option value="0.5">0.5x</option><option value="0.75">0.75x</option><option value="1" selected>1x</option><option value="1.25">1.25x</option></select></label>
+<label>Text size <select id="size"><option value="1.3rem">Small</option><option value="1.7rem" selected>Medium</option><option value="2.3rem">Large</option></select></label>
+<label><input type="checkbox" id="easy"> No capitals or punctuation</label>
+<label>Sync (seconds) <input type="number" id="offset" value="0" step="0.1"></label>
+</div>
+</div>
+
+<aside class="right" id="library">
+<h2>My songs</h2>
+<input id="filter" placeholder="Search saved songs" aria-label="Search saved songs">
+<ul id="songs"></ul>
+<button id="export">Back up my data to a file</button>
+<label>Restore from a backup <input type="file" id="import" accept=".json"></label>
+<h2>My progress</h2><div id="progress" style="white-space:pre-line"></div><svg id="graph" viewBox="0 0 100 40" role="img" aria-label="Speed over recent sessions"><polyline fill="none" stroke="var(--hi)" stroke-width="1.5"/></svg>
+<small>Songs and scores are saved in this browser only. Lyrics search by LRCLIB.</small>
+</aside>
+</main>
+<dialog id="result" style="background:var(--card);color:var(--ink);border-radius:14px;max-width:420px;width:90%">
+<h2>Your result</h2><div id="report" style="white-space:pre-line"></div>
+<div class="row"><button id="drill">Practise weak spots</button><button id="card">Download result</button><button id="csv">Download history</button><button id="close">Close</button></div></dialog>
+
+<script src="https://www.youtube.com/iframe_api"></script>
+<script>
+const $=id=>document.getElementById(id);
+let player,lines=[],i=0,timed=false,matches=[],keys=0,good=0,chars=0,time=0,last=0,waiting=false;
+
+function readLink(text){
+  text=text.trim();
+  if(/^[\w-]{11}$/.test(text))return{id:text};
+  try{
+    const u=new URL(/^https?:/i.test(text)?text:'https://'+text);
+    if(!/(^|\.)(youtube\.com|youtu\.be|youtube-nocookie\.com)$/.test(u.hostname))return{};
+    if(u.pathname==='/attribution_link')return readLink('youtube.com'+u.searchParams.get('u'));
+    const path=u.hostname.endsWith('youtu.be')?u.pathname.slice(1):(u.pathname.match(/^\/(?:shorts|live|embed|v|e)\/([^/]+)/)||[])[1];
+    const list=u.searchParams.get('list');
+    let id=[u.searchParams.get('v'),path].find(x=>/^[\w-]{11}$/.test(x||''));
+    if(!id&&/^RD(MM)?[\w-]{11}$/.test(list||''))id=list.slice(-11);
+    return{id,list:id?null:list};
+  }catch{return{}}
+}
+const clean=s=>s.replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/♪/g,'').replace(/\s+/g,' ').trim();
+
+$('load').onclick=()=>{
+  const {id,list}=readLink($('url').value);
+  if(!id&&!list)return $('msg').textContent='That is not a YouTube link. Copy it from the Share button.';
+  seen='';input='';matches=[];setLines([]);open_(id,list);
+  if(!window.YT||!YT.Player)return $('msg').textContent='YouTube is still loading. Try again in a moment.';
+};
+function open_(id,list){
+  cur=id||'';
+  if(!window.YT||!YT.Player)return;
+  if(player){if(id)player.cueVideoById(id);else player.cuePlaylist({listType:'playlist',list});return}
+  const d=document.createElement('div');$('video').appendChild(d);
+  player=new YT.Player(d,{...(id?{videoId:id}:{playerVars:{listType:'playlist',list}}),events:{
+    onStateChange:()=>{player.setPlaybackRate(+$('rate').value);fillTitle()},
+    onError:()=>$('msg').textContent='This video cannot play here. Check that the site runs on http, or try another upload.'}});
+};
+let seen='',cur='',raw='',breaks=[],job=0,hits={},misses={},badWords=new Set(),shown=false,logged=false,timer=0,tick=0,input='',lastJ=-1;
+function fillTitle(){
+  const v=player.getVideoData();
+  if(!v.title||v.video_id===seen)return;
+  seen=cur=v.video_id;
+  $('q').value=songName(v.title);
+  setLines([]);
+  const kept=auto[cur];
+  if(kept){parse(kept.text);$('msg').textContent='Loaded from your browser. Click Find lyrics to search again.'}else find();
+}
+
+async function find(){
+  if($('kind').value!=='song')return $('msg').textContent='Add the transcript of this video on the left.';
+  $('msg').textContent='Searching for lyrics…';
+  try{
+    const full=$('q').value,short=full.split(/ [-–:] /)[0].trim();
+    for(const name of new Set([full,short,short.split(/\s+/).slice(0,2).join(' ')])){
+      const r=await fetch('https://lrclib.net/api/search?q='+encodeURIComponent(name));
+      if(!r.ok)throw 0;
+      matches=(await r.json()).filter(m=>m.syncedLyrics||m.plainLyrics);
+      if(matches.length)break;
+    }
+    showMatches();
+  }catch{$('msg').textContent='The lyrics service did not respond. Try again, or add your own below.'}
+}
+const SCRIPTS={'Hindi or Marathi':'hi','Bengali':'bn','Punjabi':'pa','Gujarati':'gu','Odia':'or','Tamil':'ta','Telugu':'te','Kannada':'kn','Malayalam':'ml'};
+const common=new Set('the you and i to a me my it in of that is on your be we so for dont im all but love know with this just like what'.split(' '));
+function language(m){
+  const t=(m.plainLyrics||m.syncedLyrics).replace(/\[.*?\]/g,'');
+  const letters=(t.match(/\p{L}/gu)||[]).length||1;
+  const found=Object.keys(SCRIPTS).find((n,k)=>[...t].filter(c=>Math.floor((c.charCodeAt(0)-0x900)/0x80)===k).length/letters>.3);
+  if(found)return found;
+  if((t.match(/\p{Script=Latin}/gu)||[]).length/letters<.5)return 'Other script';
+  const words=t.toLowerCase().replace(/['\u2019]/g,'').match(/\p{L}+/gu)||[];
+  return words.filter(w=>common.has(w)).length/(words.length||1)>.2?'English':'Romanised or other Latin';
+}
+function showMatches(){
+  if(!matches.length){setLines([]);$('results').replaceChildren(new Option('No matches'));return $('msg').textContent='No lyrics found. Shorten the song name, or add your own below.'}
+  let want=$('lang').value;
+  if(want==='Auto'){
+    const count={};
+    matches.forEach(m=>{const k=language(m);count[k]=(count[k]||0)+1});
+    want=Object.keys(count).sort((a,b)=>count[b]-count[a])[0];
+  }
+  const len=player&&player.getDuration?player.getDuration():0;
+  const score=m=>(language(m)===want?0:100000)+(m.syncedLyrics?0:1000)+(len?Math.abs(m.duration-len):0);
+  matches.sort((a,b)=>score(a)-score(b));
+  $('results').replaceChildren(...matches.map((m,n)=>new Option(`${language(m)}: ${m.trackName} by ${m.artistName} (${m.syncedLyrics?'timed':'untimed'})`,n)));
+  pick(0);
+  if(language(matches[0])!==want)$('msg').textContent=`No ${want} lyrics found for this song. Showing ${language(matches[0])}.`;
+}
+$('lang').onchange=()=>{
+  try{localStorage.setItem('typealong-lang',$('lang').value)}catch{}
+  if(matches.length)showMatches();
+};
+try{$('lang').value=localStorage.getItem('typealong-lang')||'Auto'}catch{}
+if(!$('lang').value)$('lang').value='Auto';
+function pick(n){const m=matches[n];if(m)parse(m.syncedLyrics||m.plainLyrics)}
+function parse(text){
+  const out=[];timed=/\[\d+:\d+/.test(text);breaks=[];raw=input=text;
+  for(const row of text.split('\n')){
+    const t=[...row.matchAll(/\[(\d+):(\d+(?:\.\d+)?)\]/g)];
+    const s=clean(row.replace(/\[.*?\]/g,''));
+    if(!s){t.forEach(x=>breaks.push(+x[1]*60+ +x[2]));continue}
+    if(timed)t.forEach(x=>out.push({t:+x[1]*60+ +x[2],s}));else out.push({s});
+  }
+  if(timed)out.sort((a,b)=>a.t-b.t);
+  setLines(out);
+  $('msg').textContent=timed?'Ready. Press play and type.':'Ready. These lyrics have no timing, so type at your own pace.';
+  label(text);
+  if($('mode').value==='english')translate();
+  else if(['te','ta','kn','ml','hi','mr','gu','pa','bn','or','as'].includes($('mode').value))translate($('mode').value);
+  else if($('mode').value==='roman')toLetters();
+}
+const INDIC=/[\u0900-\u0D7F]+/g;
+const pairs=s=>Object.fromEntries(s.split(' ').map(p=>{const[k,v]=p.split(':');return[parseInt(k,16),v||'']}));
+const VOWEL=pairs('05:a 06:aa 07:i 08:ee 09:u 0a:oo 0b:ri 0d:e 0e:e 0f:e 10:ai 11:o 12:o 13:o 14:au 60:ri');
+const SIGN=pairs('3e:aa 3f:i 40:ee 41:u 42:oo 43:ri 45:e 46:e 47:e 48:ai 49:o 4a:o 4b:o 4c:au 57:au');
+const CONS=pairs('15:k 16:kh 17:g 18:gh 19:n 1a:ch 1b:chh 1c:j 1d:jh 1e:n 1f:t 20:th 21:d 22:dh 23:n 24:t 25:th 26:d 27:dh 28:n 29:n 2a:p 2b:ph 2c:b 2d:bh 2e:m 2f:y 30:r 31:r 32:l 33:l 34:zh 35:v 36:sh 37:sh 38:s 39:h 58:q 59:kh 5a:g 5b:z 5c:r 5d:rh 5e:f 5f:y');
+const NUKTA={j:'z',ph:'f',d:'r',dh:'rh'};
+const CHILLU={'\u0d7a':'n','\u0d7b':'n','\u0d7c':'r','\u0d7d':'l','\u0d7e':'l','\u0d7f':'k'};
+function romanWord(w){
+  const north=w.charCodeAt(0)<0x0B80,parts=[];
+  for(const ch of w.replace(/\u0d28\u0d4d\u0d31/g,'\u0d28\u0d4d\u0d1f').normalize('NFC')){
+    if(CHILLU[ch]){parts.push({c:CHILLU[ch],v:''});continue}
+    const code=ch.charCodeAt(0),o=code&0x7f,p=parts[parts.length-1];
+    if(code===0x0964||code===0x0965)continue;
+    if(CONS[o])parts.push({c:CONS[o],v:code>=0x980&&code<0xA00?'o':'a',own:true});
+    else if(VOWEL[o])parts.push({c:'',v:VOWEL[o]});
+    else if(SIGN[o]&&p){p.v=SIGN[o];p.own=false}
+    else if(o===0x4d&&p){p.v='';p.own=false}
+    else if(o===0x3c&&p)p.c=NUKTA[p.c]||p.c;
+    else if(o===1||o===2||code===0x0A70)parts.push({c:'',v:'',nasal:true});
+    else if(o===3)parts.push({c:'h',v:''});
+  }
+  if(north){
+    const last=parts.length-1;
+    if(last>0&&parts[last].own)parts[last].v='';
+    for(let k=last-1;k>0;k--){
+      const p=parts[k],a=parts[k-1],b=parts[k+1];
+      if(p.own&&p.v&&a.v&&b.c&&b.v)p.v='';
+    }
+  }
+  const word=parts.map((p,k)=>{
+    if(!p.nasal)return p.c+p.v;
+    const next=parts[k+1];
+    if(!next)return north?'n':'m';
+    return /^[pbm]/.test(next.c)?'m':'n';
+  }).join('');
+  return word.length>2?word.replace(/aa$/,'a').replace(/ee$/,'i'):word;
+}
+const romanise=s=>s.replace(INDIC,romanWord);
+function toLetters(){
+  if(!lines.some(l=>l.s.match(INDIC)))return;
+  setLines(lines.map(l=>({t:l.t,s:romanise(l.s),o:l.s})));
+  raw=toLRC(lines);
+  $('msg').textContent=language({plainLyrics:lines.map(l=>l.o).join('\n')})+' lyrics shown in English letters. Spellings are automatic and may differ from how you write them.';
+}
+function label(text){
+  const kind=language({plainLyrics:text}),english=$('mode').value==='english';
+  $('found').textContent=lines.length?'Detected: '+(kind==='Romanised or other Latin'?'a language written in English letters':kind):'';
+  $('swap').hidden=!lines.length||kind==='English';
+  $('swap').textContent=english?'Type the original words':'Type the English meaning';
+}
+$('swap').onclick=()=>{
+  $('mode').value=$('mode').value==='english'?'roman':'english';
+  parse(input);
+};
+let use={day:'',chars:0,until:0,own:0,warn:80,mail:'',known:0,hist:{}},saved=[];
+try{Object.assign(use,JSON.parse(localStorage.getItem('typealong-use')));saved=JSON.parse(localStorage.getItem('typealong-tr'))||[]}catch{}
+const cache=new Map(saved);
+const base=()=>use.mail?50000:5000;
+function meter(){
+  const today=new Date().toDateString();
+  if(use.day!==today){use.day=today;use.chars=0}
+  use.hist[today]=use.chars;
+  use.hist=Object.fromEntries(Object.entries(use.hist).slice(-30));
+  const known=use.known||base(),limit=use.own?Math.min(use.own,known):known;
+  const left=Math.max(0,limit-use.chars),wait=Math.ceil((use.until-Date.now())/60000);
+  $('cap').value=use.own||'';$('warn').value=use.warn;$('mail').value=use.mail;
+  $('meter').max=limit||1;$('meter').value=Math.min(use.chars,limit);
+  $('left').textContent=wait>0?`Service limit reached. Try again in ${Math.floor(wait/60)}h ${wait%60}m.`
+    :`Used ${use.chars} of about ${limit}. About ${left} left (roughly ${Math.floor(left/35)} lines).${use.chars>=limit*use.warn/100?' Warning: running low.':''}`;
+  const past=Object.entries(use.hist).filter(([d])=>d!==today),week=past.slice(-7);
+  const avg=week.length?Math.round(week.reduce((t,x)=>t+x[1],0)/week.length):0;
+  const y=new Date(Date.now()-864e5).toDateString();
+  $('hist').textContent=[`Today: ${use.chars}`,`Yesterday: ${use.hist[y]||0}`,`Average on recent days used: ${avg}`,
+    `Tomorrow: about ${limit} expected to be available`,`Estimated service limit: ${known}`,...week.reverse().map(([d,n])=>`${d}: ${n}`)].join('\n');
+  try{localStorage.setItem('typealong-use',JSON.stringify(use))}catch{}
+}
+let siteCode='';
+async function aiPrime(list,from,to){
+  siteCode=siteCode||prompt('Enter the AI access code for this site')||'';
+  try{
+    const r=await fetch('/.netlify/functions/ai',{method:'POST',body:JSON.stringify({lines:list,to,code:siteCode})});
+    if(r.status===401)siteCode='';
+    if(!r.ok)return false;
+    const out=await r.json();
+    if(out.length!==list.length)return false;
+    list.forEach((t,k)=>cache.set(from+to+t,clean(out[k])));
+    return true;
+  }catch{return false}
+}
+async function viaMyMemory(text,from,to){
+  const id=from+to+text;
+  if(cache.has(id))return cache.get(id);
+  meter();
+  if(Date.now()<use.until||(use.own&&use.chars+text.length>use.own)){meter();throw 0}
+  const r=await fetch('https://api.mymemory.translated.net/get?q='+encodeURIComponent(text)+'&langpair='+from+'|'+to+(use.mail?'&de='+encodeURIComponent(use.mail):''));
+  const d=await r.json();
+  if(Number(d.responseStatus)!==200||d.quotaFinished){
+    const note=`${d.responseDetails} ${d.responseData?.translatedText}`,w=note.match(/NEXT AVAILABLE IN\s+(\d+)\s+HOURS?\s+(\d+)/i);
+    if(w)use.until=Date.now()+(+w[1]*60+ +w[2])*60000;
+    if(use.chars>500)use.known=use.chars;
+    meter();throw 0;
+  }
+  use.chars+=text.length;
+  if(use.chars>(use.known||base()))use.known=use.chars;
+  meter();
+  const box=document.createElement('textarea');box.innerHTML=d.responseData.translatedText;
+  const out=clean(box.value);cache.set(id,out);
+  try{localStorage.setItem('typealong-tr',JSON.stringify([...cache].slice(-800)))}catch{}return out;
+}
+async function translate(to='en'){
+  const kind=language({plainLyrics:lines.map(l=>l.s).join('\n')});
+  if(!lines.length||(to==='en'&&kind==='English'))return;
+  const mine=job,source=lines,from=SCRIPTS[kind]||(kind==='English'?'en':'Autodetect');
+  if(from===to)return toLetters();
+  const out=[];
+  if($('useai').checked){
+    $('msg').textContent='AI is translating the song…';
+    if(!await aiPrime(source.map(l=>l.s),from,to))$('msg').textContent='AI translation is unavailable. Using the free translator.';
+    if(mine!==job)return;
+  }
+  try{
+    for(const l of source){
+      $('msg').textContent=`Translating: line ${out.length+1} of ${source.length}…`;
+      const english=romanise(await toEnglish(l.s,from,to));
+      if(mine!==job)return;
+      out.push({t:l.t,s:english||l.s,o:l.s});
+    }
+  }catch{
+    if(mine===job)$('msg').textContent='Translation failed or the free daily limit is used up. Showing the original lyrics.';
+    return;
+  }
+  setLines(out);
+  raw=toLRC(out);
+  $('msg').textContent='Translated by machine, so some lines may be inaccurate.';
+}
+$('mode').onchange=()=>{if(input)parse(input)};
+function setLines(l){setTimeout(panel);setTimeout(remember);clearTimeout(timer);clearInterval(tick);timer=0;logged=false;$('clock').textContent='';hits={};misses={};badWords=new Set();shown=false;if(!l.length){$('found').textContent='';$('swap').hidden=true}job++;lastJ=-1;lines=l;i=0;keys=good=chars=time=0;waiting=false;show()}
+const style=()=>$('style').value;
+function want(){
+  const s=lines[i]?.s||'';
+  return $('easy').checked?s.toLowerCase().replace(/[^\p{L}\p{M}\p{N}\s]/gu,'').replace(/\s+/g,' ').trim():s;
+}
+function show(){
+  const s=want(),v=$('type').value='';
+  draw(v,s);
+  $('orig').textContent=lines[i]?.o?'Original: '+lines[i].o:'';
+  meaning();
+  $('next').textContent=lines[i+1]?.s||'';
+  if(lines.length&&i>=lines.length){$('line').textContent='Song finished!';record()}
+}
+function draw(v,s){
+  $('line').replaceChildren(...[...s].map((c,n)=>{
+    const e=document.createElement('span');e.textContent=c;
+    e.className=n<v.length?(v[n].toLowerCase()===c.toLowerCase()?'ok':'bad'):n===v.length?'cur':'';
+    return e}));
+  board(s[v.length]);
+}
+function advance(){
+  const resume=waiting;waiting=false;i++;last=0;show();
+  if(resume)player.playVideo();
+}
+$('type').oninput=e=>{
+  const s=want();if(!s)return;
+  const v=e.target.value,now=Date.now();
+  if(last)time+=Math.min(now-last,3000);
+  last=now;
+  if(e.inputType?.startsWith('insert')){keys++;if(v.at(-1)?.toLowerCase()===s[v.length-1]?.toLowerCase()){good++;chars++}}
+  if(e.inputType?.startsWith('insert')&&v.length<=s.length){
+    const k=v.length-1,c=s[k].toLowerCase();
+    beep(v[k].toLowerCase()===c);
+    if(v[k].toLowerCase()===c)hits[c]=(hits[c]||0)+1;
+    else{
+      if(c!==' ')misses[c]=(misses[c]||0)+1;
+      const word=(s.slice(0,k).split(' ').pop()+s.slice(k).split(' ')[0]).replace(/[^\p{L}\p{M}']/gu,'');
+      if(word)badWords.add(word.toLowerCase());
+    }
+  }
+  draw(v,s);
+  $('stats').textContent=`Speed ${time>1000?Math.round(chars/5/(time/60000)):0} WPM, accuracy ${keys?Math.round(good/keys*100):100}%`;
+  if(v.length>=s.length&&(style()!=='follow'||!timed||i===lines.length-1))advance();
+};
+$('type').onkeydown=e=>{if(e.key==='Enter'&&lines[i]&&(style()!=='follow'||!timed))advance()};
+const start=()=>Math.max(0,lines[i].t+(+$('offset').value));
+$('replay').onclick=()=>{if(player&&timed&&lines[i]){waiting=false;player.seekTo(start(),true);player.playVideo();$('type').focus()}};
+setInterval(()=>{
+  if(!timed||!player?.getPlayerState||!lines.length)return;
+  const state=player.getPlayerState();
+  if(state===0)record();
+  if(state!==1)return;
+  const now=player.getCurrentTime()-(+$('offset').value);
+  let j=0;while(j+1<lines.length&&lines[j+1].t<=now)j++;
+  $('bar').value=lines[j+1]?Math.max(0,(now-lines[j].t)/(lines[j+1].t-lines[j].t)):0;
+  if(style()==='free')return;
+  if(style()==='loop'){
+    if(lines[i+1]&&now>=lines[i+1].t){player.seekTo(start(),true);lastJ=i}
+    else if(j<i-1){i=j;lastJ=j;show()}
+    return;
+  }
+  if(j===lastJ)return;
+  const prev=lastJ;lastJ=j;
+  if(style()==='wait'){
+    if(j===prev+1&&i===prev){waiting=true;player.pauseVideo();$('type').focus()}
+    else if(j>i||j<prev){waiting=false;i=j;show()}
+  }else if(j!==i){i=j;show()}
+},100);
+$('tap').onclick=()=>{
+  if(!player||!timed||!lines[i])return $('msg').textContent='Syncing needs a video and timed lyrics.';
+  $('offset').value=(player.getCurrentTime()-lines[i].t).toFixed(1);
+  lastJ=i;$('type').focus();
+};
+$('find').onclick=find;
+let auto={};
+try{auto=JSON.parse(localStorage.getItem('typealong-auto'))||{}}catch{}
+function remember(){
+  if(!cur||!raw||!input||!lines.length||auto[cur]?.text===input)return;
+  delete auto[cur];auto[cur]={text:input};
+  auto=Object.fromEntries(Object.entries(auto).slice(-100));
+  try{localStorage.setItem('typealong-auto',JSON.stringify(auto))}catch{}
+}
+$('export').onclick=()=>{
+  const data={};
+  for(const k of Object.keys(localStorage))if(k.startsWith('typealong-'))data[k]=localStorage.getItem(k);
+  download('typealong-backup.json','data:application/json,'+encodeURIComponent(JSON.stringify(data)));
+};
+$('import').onchange=async e=>{
+  try{
+    const data=JSON.parse(await e.target.files[0].text());
+    const found=Object.entries(data).filter(([k])=>k.startsWith('typealong-'));
+    if(!found.length)throw 0;
+    found.forEach(([k,v])=>localStorage.setItem(k,v));
+    location.reload();
+  }catch{$('msg').textContent='That file is not a TypeAlong backup, or it could not be saved.'}
+};
+const devices={};
+async function device(from,to){
+  const key=from+to;
+  if(!devices[key]){
+    if(!('Translator' in self)||from==='Autodetect')throw 0;
+    devices[key]=Translator.create({sourceLanguage:from,targetLanguage:to}).catch(e=>{delete devices[key];throw e});
+  }
+  return devices[key];
+}
+async function toEnglish(text,from,to){
+  try{return await viaMyMemory(text,from,to)}catch{
+    const out=clean(await(await device(from,to)).translate(text));
+    cache.set(from+to+text,out);
+    $('backupmsg').textContent='MyMemory is unavailable. Using the backup translator.';
+    return out;
+  }
+}
+$('backup').onclick=async()=>{
+  if(!('Translator' in self))return $('backupmsg').textContent='This browser has no built-in translator. Try desktop Chrome or Edge.';
+  if(!lines.length)return $('backupmsg').textContent='Load the lyrics or transcript first.';
+  const kind=language({plainLyrics:lines.map(l=>l.o||l.s).join('\n')});
+  const from=SCRIPTS[kind]||(kind==='English'?'en':null);
+  const targets=[$('mine').value,$('mode').value==='english'?'en':SCRIPTS_TARGET()].filter(t=>t&&t!==from);
+  if(!from||!targets.length)return $('backupmsg').textContent='Choose a meaning language first. Lyrics in English letters from another language are not supported.';
+  $('backupmsg').textContent='Setting up. The first download can take a few minutes…';
+  const done=await Promise.allSettled(targets.map(t=>device(from,t)));
+  retryAt=0;
+  $('backupmsg').textContent=done.some(x=>x.status==='fulfilled')?'Backup translator is ready.':'The backup does not support this language pair here.';
+};
+const SCRIPTS_TARGET=()=>['original','roman','english'].includes($('mode').value)?'':$('mode').value;
+$('cap').onchange=()=>{use.own=Math.max(0,+$('cap').value||0);retryAt=0;meter()};
+$('warn').onchange=()=>{use.warn=Math.min(100,Math.max(10,+$('warn').value||80));meter()};
+$('mail').onchange=()=>{use.mail=$('mail').value.trim();use.known=0;use.until=0;retryAt=0;meter()};
+setInterval(meter,60000);meter();
+const clock=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+function panel(){
+  $('all').replaceChildren(...lines.map((l,k)=>{
+    const p=document.createElement('p'),text=l.o?l.s+' ('+l.o+')':l.s;
+    if(!timed){p.textContent=text;return p}
+    const b=document.createElement('button');b.textContent=clock(l.t);
+    b.onclick=()=>{i=k;lastJ=k;waiting=false;show();player?.seekTo?.(start(),true);player?.playVideo?.()};
+    p.append(b,' '+text);return p}));
+}
+$('dl').onclick=()=>download('transcript.txt','data:text/plain;charset=utf-8,'+encodeURIComponent(lines.map(l=>(timed?clock(l.t)+' ':'')+l.s+(l.o?' ('+l.o+')':'')).join('\n')));
+function readTranscript(text){
+  const out=[];let t=null;
+  for(let row of text.split('\n')){
+    row=row.trim().replace(/<[^>]+>/g,'');
+    const m=row.match(/^(?:(\d+):)?(\d{1,2}):(\d{2})(?:[.,]\d+)?/);
+    if(m){t=(+m[1]||0)*3600+ +m[2]*60+ +m[3];row=row.includes('-->')?'':row.slice(m[0].length).replace(/^\s*(\d+ (hours?|minutes?|seconds?),? ?)+/,'')}
+    if(!row||/^(\d+|WEBVTT.*)$/.test(row))continue;
+    out.push(t===null?row:`[${Math.floor(t/60)}:${t%60}] ${row.trim()}`);
+  }
+  return out.join('\n');
+}
+$('usetx').onclick=()=>{
+  const text=readTranscript($('tx').value);
+  if(!text)return $('msg').textContent='Paste the transcript first.';
+  $('kind').value='talk';
+  if(!['roman','original'].includes($('mode').value))$('mode').value='roman';
+  parse(text);
+  $('msg').textContent='Transcript ready. Choose your language under Show meaning in my language.';
+};
+$('kind').onchange=()=>{
+  const talk=$('kind').value==='talk';
+  $('tbox').open=talk;
+  $('mode').value='roman';
+  if(talk){$('style').value='wait';setLines([]);$('msg').textContent='Load the video, then add its transcript on the left.'}
+  else $('style').value='follow';
+};
+let retryAt=0;
+async function meaning(){
+  const to=$('mine').value,line=lines[i],mine=job,at=i;
+  $('meaning').textContent='';
+  if(!to||!line||Date.now()<retryAt)return;
+  const text=line.o||line.s,kind=language({plainLyrics:text});
+  const from=SCRIPTS[kind]||(line.o?'Autodetect':language({plainLyrics:lines.map(l=>l.s).join('\n')})==='English'?'en':'Autodetect');
+  if(from===to)return;
+  try{
+    const out=await toEnglish(text,from,to);
+    if(mine===job&&at===i&&$('mine').value===to)$('meaning').textContent=out;
+  }catch{retryAt=Date.now()+60000;$('meaning').textContent='Meaning is unavailable right now.'}
+}
+try{$('mine').value=localStorage.getItem('typealong-mine')||''}catch{}
+$('mine').onchange=()=>{retryAt=0;try{localStorage.setItem('typealong-mine',$('mine').value)}catch{}meaning()};
+$('lesson').onchange=()=>{
+  const set=$('lesson').value;if(!set)return;
+  player?.pauseVideo?.();timed=false;raw='';
+  const word=()=>Array.from({length:4},()=>set[Math.random()*set.length|0]).join('');
+  setLines(Array.from({length:12},()=>({s:Array.from({length:6},word).join(' ')})));
+  $('lesson').value='';$('type').focus();
+};
+function download(name,url){const a=document.createElement('a');a.href=url;a.download=name;a.click()}
+$('card').onclick=()=>{
+  const c=document.createElement('canvas');c.width=900;c.height=600;
+  const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,900,600);
+  g.fillStyle='#1d1b4b';g.font='bold 36px sans-serif';g.fillText('TypeAlong practice result',50,70);
+  g.font='22px sans-serif';
+  [new Date().toDateString(),...$('report').textContent.split('\n')].forEach((t,k)=>g.fillText(t,50,130+k*38,800));
+  download('typing-result.png',c.toDataURL());
+};
+$('csv').onclick=()=>download('typing-history.csv','data:text/csv,'+encodeURIComponent('date,wpm,accuracy\n'+log.map(x=>`${x.d},${x.w},${x.a}`).join('\n')));
+$('prev').onclick=()=>player?.previousVideo?.();
+$('nextv').onclick=()=>player?.nextVideo?.();
+function songName(title){
+  return title.split('|')[0].replace(/\(.*?\)|\[.*?\]|#/g,' ').replace(/\b(official|full|video|audio|lyrical|lyrics?|song|hd|4k)\b/gi,' ').replace(/\s+/g,' ').trim();
+}
+let rows=[],times=[];
+$('tapstart').onclick=()=>{
+  rows=$('own').value.split('\n').map(r=>r.trim()).filter(Boolean);times=[];
+  if(!rows.length||!player?.seekTo)return $('msg').textContent='Load the video and paste the lyrics first.';
+  setLines([]);$('offset').value=0;player.seekTo(0,true);player.playVideo();
+  $('tapline').hidden=false;$('tapline').textContent='Tap when you hear: '+rows[0];$('tapline').focus();
+};
+$('tapline').onclick=()=>{
+  const t=player.getCurrentTime();
+  times.push(`[${Math.floor(t/60)}:${(t%60).toFixed(2)}] ${rows[times.length]}`);
+  if(times.length<rows.length)return $('tapline').textContent='Tap when you hear: '+rows[times.length];
+  $('tapline').hidden=true;$('own').value=times.join('\n');
+  player.seekTo(0,true);player.pauseVideo();parse($('own').value);
+  $('msg').textContent='Timing added. Press play to practise, then click Save this song.';
+};
+$('useai').onchange=()=>{if(input)parse(input)};
+function toLRC(list){
+  if(!timed)return list.map(l=>l.s).join('\n');
+  const stamp=t=>`[${Math.floor(t/60)}:${(t%60).toFixed(2)}]`;
+  return [...list.map(l=>stamp(l.t)+' '+l.s),...breaks.map(stamp)].join('\n');
+}
+setInterval(()=>{
+  let text='',intro=false;
+  if($('kind').value==='song'&&timed&&lines.length&&player?.getPlayerState?.()===1){
+    const now=player.getCurrentTime()-(+$('offset').value);
+    const next=lines.find(l=>l.t>now),prev=lines.filter(l=>l.t<=now).pop();
+    const left=next?Math.ceil(next.t-now):0;
+    intro=!prev;
+    const gap=prev&&(breaks.some(b=>b>prev.t&&b<=now)||now>prev.t+10);
+    if(intro&&left>1)text=`Music playing. Singing starts in ${left}s`;
+    else if(gap&&(!next||left>2))text=next?`Music break. Next line in ${left}s`:'Music playing';
+  }
+  $('music').hidden=!text;
+  $('music').querySelector('span').textContent=text;
+  const wait=intro&&!!text&&style()!=='free';
+  $('type').readOnly=wait;
+  $('type').placeholder=wait?'♫ Wait for the singing to start':'Type along with the song';
+},250);
+function board(next){
+  if(!$('board').children.length)$('board').replaceChildren(...['qwertyuiop','asdfghjkl','zxcvbnm,.',' '].map(r=>{
+    const d=document.createElement('div');
+    for(const c of r){const k=document.createElement('kbd');k.dataset.k=c;k.textContent=c===' '?'space':c;if(c===' ')k.style.width='12em';d.append(k)}
+    return d}));
+  for(const k of $('board').querySelectorAll('kbd'))k.className=k.dataset.k===next?.toLowerCase()?'go':misses[k.dataset.k]?'miss':'';
+}
+let audio;
+function beep(ok){
+  if(!$('sound').checked)return;
+  audio??=new AudioContext();
+  const o=audio.createOscillator(),g=audio.createGain();
+  o.frequency.value=ok?600:180;g.gain.value=.05;o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+.04);
+}
+$('type').addEventListener('input',()=>{
+  let left=+$('limit').value;
+  if(!left||timer||!lines.length)return;
+  $('clock').textContent=left+'s';
+  tick=setInterval(()=>$('clock').textContent=--left+'s',1000);
+  timer=setTimeout(()=>{clearInterval(tick);report();$('type').blur()},left*1000);
+});
+function restart(){
+  setLines(lines);
+  if(timed&&lines.length&&player?.seekTo){player.seekTo(start(),true);player.playVideo()}
+  $('type').focus();
+}
+$('again').onclick=restart;
+$('limit').onchange=restart;
+$('type').addEventListener('keydown',e=>{if(e.key==='Escape')restart()});
+$('words').onclick=()=>{
+  const bank='time people year way day man thing woman life child world school state family student group country problem hand part place case week company system program question work night point home water room mother area money story fact month lot right study book eye job word business issue side kind head house service friend father power hour game line end member law car city name team minute idea body information back parent face others level office door health person art war history party result change morning reason research girl guy moment air teacher force education'.split(' ');
+  player?.pauseVideo?.();timed=false;raw='';
+  setLines(Array.from({length:30},()=>({s:Array.from({length:7},()=>bank[Math.random()*bank.length|0]).join(' ')})));
+  $('msg').textContent='Random words. Load a song again when you finish.';$('type').focus();
+};
+$('focus').onclick=()=>document.body.classList.toggle('focus');
+$('theme').onclick=()=>{
+  const root=document.documentElement,dark=root.dataset.theme?root.dataset.theme==='dark':matchMedia('(prefers-color-scheme: dark)').matches;
+  root.dataset.theme=dark?'light':'dark';
+};
+let log=[];
+try{log=JSON.parse(localStorage.getItem('typealong-log'))||[]}catch{}
+function progress(){
+  const days=new Set(log.map(x=>x.d)),day=new Date();let streak=0;
+  if(!days.has(day.toDateString()))day.setDate(day.getDate()-1);
+  while(days.has(day.toDateString())){streak++;day.setDate(day.getDate()-1)}
+  const n=log.length,best=Math.max(0,...log.map(x=>x.w)),avg=k=>n?Math.round(log.reduce((t,x)=>t+x[k],0)/n):0;
+  $('progress').textContent=`Sessions: ${n}\nBest: ${best} WPM\nAverage: ${avg('w')} WPM, ${avg('a')}% accuracy\nDay streak: ${streak}`;
+  const last=log.slice(-30);
+  $('graph').querySelector('polyline').setAttribute('points',last.map((x,i)=>`${i*100/Math.max(1,last.length-1)},${38-x.w/Math.max(1,best)*36}`).join(' '));
+}
+progress();board();
+const weak=()=>Object.keys(misses).sort((a,b)=>misses[b]-misses[a]).slice(0,5);
+function report(){
+  const min=time/60000,rate=n=>time>1000?Math.round(n/min):0,acc=keys?Math.round(good/keys*100):100;
+  const strong=Object.keys(hits).filter(c=>c!==' '&&!misses[c]).sort((a,b)=>hits[b]-hits[a]).slice(0,5);
+  $('report').textContent=`Speed: ${rate(chars/5)} WPM (${rate(chars)} characters per minute)
+Raw speed: ${rate(keys/5)} WPM
+Accuracy: ${acc}%
+Typing time: ${Math.round(time/1000)} seconds
+Good at: ${strong.join('  ')||'keep typing to find out'}
+Needs practice: ${weak().join('  ')||'no missed letters'}
+Missed words: ${[...badWords].slice(0,12).join(', ')||'none'}
+
+${acc<90?'Tip: slow down until accuracy passes 90%.':'Good accuracy. Now try to type a little faster.'}`;
+  if(!logged&&time>5000){logged=true;log.push({d:new Date().toDateString(),w:rate(chars/5),a:acc});log=log.slice(-100);try{localStorage.setItem('typealong-log',JSON.stringify(log))}catch{}progress()}
+  $('drill').hidden=!badWords.size;
+  player?.pauseVideo?.();
+  if(!$('result').open)$('result').showModal();
+}
+$('done').onclick=report;
+$('close').onclick=()=>$('result').close();
+$('drill').onclick=()=>{
+  const words=[...badWords].flatMap(w=>[w,w,w]),drill=[];
+  for(let k=0;k<words.length;k+=6)drill.push({s:words.slice(k,k+6).join(' ')});
+  $('result').close();player?.pauseVideo?.();
+  timed=false;raw='';setLines(drill);
+  $('msg').textContent='Practising your missed words. Load the song again when you finish.';
+  $('type').focus();
+};
+$('style').onchange=()=>{waiting=false;lastJ=-1;$('type').focus()};
+$('rate').onchange=()=>player?.setPlaybackRate?.(+$('rate').value);
+$('size').onchange=()=>$('line').style.fontSize=$('size').value;
+$('easy').onchange=()=>{if(lines[i])show()};
+$('results').onchange=e=>pick(e.target.value);
+$('use').onclick=()=>parse($('own').value);
+const KEY='typealong-songs';
+let songs=[];
+try{songs=JSON.parse(localStorage.getItem(KEY))||[]}catch{}
+function store(){
+  try{localStorage.setItem(KEY,JSON.stringify(songs))}catch{$('msg').textContent='This browser would not save your songs.'}
+  list();
+}
+function record(){
+  const song=songs.find(x=>x.id===cur&&x.raw===raw);
+  const wpm=time>1000?Math.round(chars/5/(time/60000)):0;
+  if(song&&wpm>song.best){song.best=wpm;store()}
+  if(!shown&&keys){shown=true;report()}
+}
+$('save').onclick=()=>{
+  if(!cur||!lines.length||!raw)return $('msg').textContent='Load a video and its lyrics first, then save.';
+  songs=songs.filter(x=>x.id!==cur);
+  songs.unshift({id:cur,title:$('q').value||'Untitled song',kind:$('kind').value,raw,offset:$('offset').value,best:0});
+  store();$('msg').textContent='Saved to My songs.';
+};
+function list(){
+  const f=$('filter').value.toLowerCase();
+  const items=songs.filter(x=>x.title.toLowerCase().includes(f)).map(x=>{
+    const li=document.createElement('li'),play=document.createElement('button'),del=document.createElement('button');
+    play.textContent=x.title+(x.best?` (best ${x.best} WPM)`:'');
+    play.onclick=()=>{
+      if(!window.YT||!YT.Player)return $('msg').textContent='YouTube is still loading. Try again in a moment.';
+      $('kind').value=x.kind||'song';seen=x.id;open_(x.id);$('q').value=x.title;$('offset').value=x.offset;parse(x.raw);
+      $('url').value='https://youtu.be/'+x.id;$('practice').scrollIntoView();
+    };
+    del.textContent='Remove';
+    del.onclick=()=>{if(del.textContent==='Remove'){del.textContent='Confirm';return}songs=songs.filter(y=>y!==x);store()};
+    li.append(play,del);return li;
+  });
+  $('songs').replaceChildren(...items);
+  if(!items.length)$('songs').textContent=songs.length?'No saved song matches that.':'No songs yet. Load one and click Save this song.';
+}
+$('filter').oninput=list;list();
+$('url').value='https://youtu.be/Glhmg77LfAo';
+</script>
+</body>
+</html>
