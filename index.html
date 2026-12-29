@@ -131,6 +131,7 @@ header,footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap
 </div>
 
 <aside class="right" id="library">
+<div id="cloud"><button id="gin">Sign in with Google (cloud save)</button> <button id="gout" hidden>Sign out of cloud</button><div id="cloudmsg" role="status">Not signed in to cloud.</div></div>
 <div id="account"><b id="hello"></b>
 <input id="uname" placeholder="Name" aria-label="Name" maxlength="20" autocomplete="username">
 <input id="pin" type="password" placeholder="PIN (4 or more characters)" aria-label="PIN">
@@ -142,7 +143,7 @@ header,footer{display:flex;justify-content:space-between;gap:12px;flex-wrap:wrap
 <button id="export">Back up my data to a file</button>
 <label>Restore from a backup <input type="file" id="import" accept=".json"></label>
 <h2>My progress</h2><div id="progress" style="white-space:pre-line"></div><svg id="graph" viewBox="0 0 100 40" role="img" aria-label="Speed over recent sessions"><polyline fill="none" stroke="var(--hi)" stroke-width="1.5"/></svg>
-<small>Songs and scores are saved in this browser only. Lyrics search by LRCLIB.</small>
+<small>Scores are saved in this browser only. Songs and translations also go to the cloud when you sign in with Google. Lyrics search by LRCLIB.</small>
 </aside>
 </main>
 <dialog id="result" style="background:var(--card);color:var(--ink);border-radius:14px;max-width:420px;width:90%">
@@ -320,6 +321,16 @@ $('swap').onclick=()=>{
 let use={day:'',chars:0,until:0,own:0,warn:80,mail:'',known:0,hist:{}},saved=[];
 try{Object.assign(use,JSON.parse(localStorage.getItem('typealong-use')));saved=JSON.parse(localStorage.getItem('typealong-tr'))||[]}catch{}
 const cache=new Map(saved);
+// Filled in by the Firebase script at the bottom. Until then they do nothing, so the site works without it.
+let cloudGet=async()=>null,cloudPut=()=>{},cloudSave=()=>{},cloudRemove=()=>{};
+const persist=()=>{try{localStorage.setItem('typealong-tr',JSON.stringify([...cache].slice(-800)))}catch{}};
+function keep(id,out){cache.set(id,out);persist();cloudPut(id,out)}
+async function lookup(id){
+  if(cache.has(id))return true;
+  const out=await cloudGet(id);
+  if(out==null)return false;
+  cache.set(id,out);persist();return true;
+}
 const allowance=()=>use.mail?50000:5000;
 function meter(){
   const today=new Date().toDateString();
@@ -341,9 +352,13 @@ function meter(){
 }
 let siteCode='';
 async function aiPrime(list,from,to){
+  // Only ask the AI for lines that are not already saved here or in the cloud
+  const have=await Promise.all(list.map(t=>lookup(from+to+t)));
+  list=[...new Set(list.filter((t,k)=>!have[k]))];
+  if(!list.length)return true;
   if(gkey())try{
     const out=await gemini(list,to);
-    list.forEach((t,k)=>cache.set(from+to+t,clean(out[k])));
+    list.forEach((t,k)=>keep(from+to+t,clean(out[k])));
     return true;
   }catch{return false}
   siteCode=siteCode||prompt('Enter the AI access code for this site')||'';
@@ -353,13 +368,13 @@ async function aiPrime(list,from,to){
     if(!r.ok)return false;
     const out=await r.json();
     if(out.length!==list.length)return false;
-    list.forEach((t,k)=>cache.set(from+to+t,clean(out[k])));
+    list.forEach((t,k)=>keep(from+to+t,clean(out[k])));
     return true;
   }catch{return false}
 }
-async function viaMyMemory(text,from,to){
+async function viaMyMemory(text,from,to,useSaved=true){
   const id=from+to+text;
-  if(cache.has(id))return cache.get(id);
+  if(useSaved&&await lookup(id))return cache.get(id);
   meter();
   if(Date.now()<use.until){state('🔴 MyMemory limit reached');meter();throw 0}
   if(use.own&&use.chars+text.length>use.own){state('🟡 Your own daily limit is reached');meter();throw 0}
@@ -377,8 +392,9 @@ async function viaMyMemory(text,from,to){
   if(use.chars>(use.known||allowance()))use.known=use.chars;
   meter();
   const box=document.createElement('textarea');box.innerHTML=d.responseData.translatedText;
-  const out=clean(box.value);cache.set(id,out);
-  try{localStorage.setItem('typealong-tr',JSON.stringify([...cache].slice(-800)))}catch{}return out;
+  const out=clean(box.value);
+  if(useSaved)keep(id,out);
+  return out;
 }
 async function translate(to='en'){
   const kind=language({plainLyrics:lines.map(l=>l.s).join('\n')});
@@ -500,7 +516,7 @@ async function gemini(list,to){
   return out;
 }
 $('check').onclick=async()=>{
-  try{await viaMyMemory('hello '+Date.now()%100000,'en','hi')}catch{}
+  try{await viaMyMemory('hello '+Date.now()%100000,'en','hi',false)}catch{}
 };
 let pins={};
 try{pins=JSON.parse(localStorage.getItem('typealong-pins'))||{}}catch{}
@@ -610,12 +626,12 @@ async function toTarget(text,from,to){
   try{return await viaMyMemory(text,from,to)}catch{
     if(gkey())try{
       const [ai]=await gemini([text],to);
-      cache.set(from+to+text,clean(ai));
+      keep(from+to+text,clean(ai));
       $('backupmsg').textContent='Using your Gemini key as backup.';
       return clean(ai);
     }catch{}
     const out=clean(await(await device(from,to)).translate(text));
-    cache.set(from+to+text,out);
+    keep(from+to+text,out);
     $('backupmsg').textContent='MyMemory is unavailable. Using the backup translator.';
     return out;
   }
@@ -844,13 +860,14 @@ function store(){
 function record(){
   const song=songs.find(x=>x.id===cur&&x.raw===raw);
   const wpm=time>1000?Math.round(chars/5/(time/60000)):0;
-  if(song&&wpm>song.best){song.best=wpm;store()}
+  if(song&&wpm>song.best){song.best=wpm;song.updated=Date.now();cloudSave(song);store()}
   if(!shown&&keys){shown=true;report()}
 }
 $('save').onclick=()=>{
   if(!cur||!lines.length||!raw)return $('msg').textContent='Load a video and its lyrics first, then save.';
   songs=songs.filter(x=>x.id!==cur);
-  songs.unshift({id:cur,title:$('q').value||'Untitled song',kind:$('kind').value,raw,offset:$('offset').value,best:0});
+  songs.unshift({id:cur,title:$('q').value||'Untitled song',kind:$('kind').value,raw,offset:$('offset').value,best:0,updated:Date.now()});
+  cloudSave(songs[0]);
   store();$('msg').textContent='Saved to My songs.';
 };
 function list(){
@@ -864,7 +881,7 @@ function list(){
       $('url').value='https://youtu.be/'+x.id;$('practice').scrollIntoView();
     };
     del.textContent='Remove';
-    del.onclick=()=>{if(del.textContent==='Remove'){del.textContent='Confirm';return}songs=songs.filter(y=>y!==x);store()};
+    del.onclick=()=>{if(del.textContent==='Remove'){del.textContent='Confirm';return}songs=songs.filter(y=>y!==x);cloudRemove(x.id);store()};
     li.append(play,del);return li;
   });
   $('songs').replaceChildren(...items);
@@ -872,6 +889,80 @@ function list(){
 }
 $('filter').oninput=list;list();
 $('url').value='https://youtu.be/Glhmg77LfAo';
+</script>
+<script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
+import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+import {getFirestore,doc,getDoc,setDoc,collection,getDocs} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+
+// These values are meant to be public. Your data is protected by the Firestore rules.
+const app=initializeApp({
+  apiKey:'AIzaSyAoSCxoUjf4snzoVtgq926FyK9mGGQOBos',
+  authDomain:'tapatapthesound.firebaseapp.com',
+  projectId:'tapatapthesound',
+  storageBucket:'tapatapthesound.firebasestorage.app',
+  messagingSenderId:'776156003326',
+  appId:'1:776156003326:web:868a5b06dc30b7dca1deaf'
+});
+const auth=getAuth(app),db=getFirestore(app);
+let user=null;
+const note=t=>$('cloudmsg').textContent=t;
+const fail=e=>note('Cloud problem: '+(e.code||e.message));
+const songRef=id=>doc(db,'users',user.uid,'songs',id);
+const lineRef=async id=>doc(db,'users',user.uid,'translations',await hash('tr',id));
+
+cloudGet=async id=>{
+  if(!user)return null;
+  try{
+    const wait=new Promise(done=>setTimeout(done,4000,null));
+    const snap=await Promise.race([getDoc(await lineRef(id)),wait]);
+    return snap&&snap.exists()?snap.data().out:null;
+  }catch(e){fail(e);return null}
+};
+cloudPut=async(id,out)=>{
+  if(!user)return;
+  try{await setDoc(await lineRef(id),{out})}catch(e){fail(e)}
+};
+cloudSave=s=>{
+  if(!user)return;
+  s.uid=user.uid;
+  setDoc(songRef(s.id),{title:s.title,kind:s.kind||'song',raw:s.raw,offset:s.offset||0,best:s.best||0,updated:s.updated||0})
+    .then(()=>note('Saved to cloud: '+s.title),fail);
+};
+// A removed song leaves a marker, so another device does not upload it again
+cloudRemove=id=>{if(user)setDoc(songRef(id),{deleted:true,updated:Date.now()}).catch(fail)};
+
+async function sync(){
+  note('Getting your songs from the cloud…');
+  const uid=user.uid,snap=await getDocs(collection(db,'users',uid,'songs'));
+  if(user?.uid!==uid)return;
+  const cloud=new Map(snap.docs.map(d=>[d.id,d.data()])),upload=[];
+  for(const [id,c] of cloud){
+    const k=songs.findIndex(s=>s.id===id),l=songs[k];
+    const newer=l&&(l.updated||0)>(c.updated||0);
+    if(c.deleted){if(l&&!newer)songs.splice(k,1);continue}
+    const best=Math.max(c.best||0,l?.best||0);
+    if(!l)songs.push({id,...c,uid});
+    else songs[k]=newer?{...l,best}:{id,...c,best,uid};
+  }
+  for(const s of songs){
+    if(s.uid&&s.uid!==uid)continue; // belongs to another Google account
+    const c=cloud.get(s.id);
+    if(!c||(s.updated||0)>(c.updated||0)||(!c.deleted&&s.best>(c.best||0)))upload.push(s);
+  }
+  upload.forEach(cloudSave);
+  songs.sort((a,b)=>(b.updated||0)-(a.updated||0));
+  store();
+  note('Cloud save is on for '+(user.displayName||user.email));
+}
+
+onAuthStateChanged(auth,u=>{
+  user=u;
+  $('gin').hidden=!!u;$('gout').hidden=!u;
+  if(u)sync().catch(fail);else note('Not signed in to cloud.');
+});
+$('gin').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(fail);
+$('gout').onclick=()=>signOut(auth).catch(fail);
 </script>
 </body>
 </html>
