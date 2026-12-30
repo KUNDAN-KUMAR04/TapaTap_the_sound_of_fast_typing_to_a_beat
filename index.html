@@ -90,6 +90,13 @@ dialog .card{margin-bottom:10px}
 <button class="alt" id="listen">🎧 No lyrics? Let Gemini write them from the video</button>
 <div id="listenmsg" role="status"></div>
 <button class="alt" id="save">★ Save this song</button></section>
+<section class="card"><h2>Fix or share lyrics</h2>
+<button id="editlyrics">✏ Edit these lyrics</button>
+<label>Download as <select id="dlformat"><option value="lrc">LRC (timed lyrics)</option><option value="srt">SRT (subtitles)</option><option value="txt">Plain text</option></select></label>
+<button class="alt" id="dllyrics">⬇ Download lyrics</button>
+<label>Upload a corrected file <input type="file" id="uplyrics" accept=".lrc,.srt,.vtt,.txt"></label>
+<button class="alt" id="copylink">🔗 Copy link to this song</button>
+<div id="lyricsmsg" role="status"></div></section>
 <section class="card"><h2>2. Language</h2>
 <label for="src">The words are in</label>
 <select id="src"><option value="">Auto detect</option><option value="sa">Sanskrit (any script)</option><option value="sa-te">Sanskrit mixed with Telugu</option><option value="sa-hi">Sanskrit mixed with Hindi</option><option value="te">Telugu</option><option value="hi">Hindi</option><option value="lmn">Banjara (Lambadi, Gor Boli)</option><option value="x">Another language…</option></select>
@@ -219,6 +226,11 @@ Alt+S: save song
 Alt+T: translate
 Alt+N / Alt+P: next or previous video</div></details></section>
 <button id="closesettings">Close</button></dialog>
+<dialog id="editor" aria-label="Edit lyrics" style="max-width:640px">
+<h2>Edit lyrics</h2>
+<p>Fix the words. Keep the [minutes:seconds] at the start of each line, so the timing stays right.</p>
+<textarea id="edittext" aria-label="Lyrics text" dir="auto" style="width:100%;height:50vh"></textarea>
+<div class="row"><button id="editsave">Save corrections</button><button class="alt" id="editcancel">Cancel</button></div></dialog>
 <dialog id="result" style="background:var(--card);color:var(--ink);border-radius:14px;max-width:420px;width:90%">
 <h2>Your result</h2><div id="report" style="white-space:pre-line"></div>
 <div class="row"><button id="drill">Practise weak spots</button><button id="card">Download result</button><button id="csv">Download history</button><button id="close">Close</button></div></dialog>
@@ -1450,6 +1462,69 @@ function list(){
   });
   $('songs').replaceChildren(...items);
   if(!items.length)$('songs').textContent=col&&!f?'This collection is empty. Choose All songs, then use Add to… on a song.':songs.length?'No saved song matches that.':'No songs yet. Load one and click Save this song.';
+}
+// Lyrics files: the original words with their timing
+const stamp=t=>`[${String(Math.floor(t/60)).padStart(2,'0')}:${(t%60).toFixed(2).padStart(5,'0')}]`;
+function lyricsText(format){
+  const rows=base.map(l=>({t:l.t,s:l.o||l.s}));
+  if(format==='txt'||!timed)return rows.map(r=>r.s).join('\n');
+  if(format==='lrc')return [...rows,...breaks.map(t=>({t,s:''}))].sort((a,b)=>a.t-b.t).map(r=>stamp(r.t)+' '+r.s).join('\n');
+  const time=t=>new Date(Math.round(t*1000)).toISOString().slice(11,23).replace('.',',');
+  return rows.map((r,k)=>`${k+1}\n${time(r.t)} --> ${time(Math.min(rows[k+1]?.t??r.t+5,r.t+10))}\n${r.s}\n`).join('\n');
+}
+// Turns SRT or VTT subtitles into timed lines, keeping the fractions of a second
+function fromSubtitles(text){
+  return text.replace(/\r/g,'').split(/\n{2,}/).flatMap(block=>{
+    const rows=block.split('\n'),at=rows.findIndex(r=>r.includes('-->'));
+    if(at<0)return [];
+    const p=rows[at].split('-->')[0].trim().replace(',','.').split(':').map(Number),t=p.reduce((a,x)=>a*60+x,0);
+    const words=rows.slice(at+1).join(' ').replace(/<[^>]+>/g,'').trim();
+    return words&&Number.isFinite(t)?[stamp(t)+' '+words]:[];
+  }).join('\n');
+}
+function useCorrected(text){
+  if(!text.trim())return $('lyricsmsg').textContent='The text is empty, so nothing changed.';
+  parse(text);
+  if(!lines.length)return $('lyricsmsg').textContent='No lyric lines were found.';
+  const song=songs.find(x=>x.id===cur);
+  if(song){song.raw=text;song.updated=Date.now();cloudSave(song);store()}
+  shareLyrics(cur,text);
+  $('lyricsmsg').textContent=(song?'Updated in your library.':'Lyrics updated. Click Save this song to keep them.')+(canShare()?' Shared as a new version.':'');
+}
+$('editlyrics').onclick=()=>{
+  if(!base.length)return $('lyricsmsg').textContent='Load some lyrics first.';
+  player?.pauseVideo?.();$('edittext').value=lyricsText('lrc');$('editor').showModal();
+};
+$('editsave').onclick=()=>{$('editor').close();useCorrected($('edittext').value)};
+$('editcancel').onclick=()=>$('editor').close();
+$('dllyrics').onclick=()=>{
+  if(!base.length)return $('lyricsmsg').textContent='Load some lyrics first.';
+  let format=$('dlformat').value;
+  if(!timed)format='txt';
+  const name=($('q').value.replace(/[^\p{L}\p{M}\p{N} _-]/gu,'').trim()||'lyrics').slice(0,60);
+  download(name+'.'+format,'data:text/plain;charset=utf-8,'+encodeURIComponent(lyricsText(format)));
+};
+$('uplyrics').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';
+  if(!file)return;
+  if(file.size>200000)return $('lyricsmsg').textContent='That file is too large for lyrics.';
+  const text=(await file.text()).replace(/^\uFEFF/,'').replace(/\r/g,'');
+  useCorrected(text.includes('-->')?fromSubtitles(text):text);
+};
+$('copylink').onclick=async()=>{
+  if(!cur)return $('lyricsmsg').textContent='Load a video first.';
+  const link=location.origin+location.pathname+'?v='+cur;
+  try{await navigator.clipboard.writeText(link);$('lyricsmsg').textContent='Link copied.'}
+  catch{$('lyricsmsg').textContent=link}
+};
+// A shared link opens its video
+const linked=new URLSearchParams(location.search).get('v');
+if(/^[\w-]{11}$/.test(linked||'')){
+  let tries=0;
+  const wait=setInterval(()=>{
+    if(window.YT&&YT.Player){clearInterval(wait);$('url').value='https://youtu.be/'+linked;$('load').click()}
+    else if(++tries>50)clearInterval(wait);
+  },200);
 }
 $('filter').oninput=list;$('sort').onchange=list;list();
 document.addEventListener('keydown',e=>{
