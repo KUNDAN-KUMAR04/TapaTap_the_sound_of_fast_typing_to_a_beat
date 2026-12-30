@@ -102,7 +102,7 @@ dialog .card{margin-bottom:10px}
 <div id="tmsg" role="status"></div>
 <div id="tout" hidden>
 <div id="tlines" dir="auto" style="max-height:340px;overflow:auto"></div>
-<div class="row"><button class="alt" id="ttypeit">Type this translation</button><button class="alt" id="tdl">Download</button></div></div></section>
+<div class="row"><button class="alt" id="ttypeit">Type this translation</button><button class="alt" id="toriginal">Use original words</button><button class="alt" id="tdl">Download</button><button class="alt" id="tshare">Share with all visitors</button></div></div></section>
 <section class="card"><h2>MyMemory (free translator)</h2><div><b>Free translation today</b>
 <progress id="meter" max="5000" value="0" style="width:100%"></progress>
 <div id="left" role="status"></div>
@@ -398,6 +398,7 @@ try{Object.assign(use,JSON.parse(localStorage.getItem('typealong-use')));saved=J
 const cache=new Map(saved);
 // Filled in by the Firebase script at the bottom. Until then they do nothing, so the site works without it.
 let cloudGet=async()=>null,cloudPut=()=>{},cloudSave=()=>{},cloudRemove=()=>{};
+let cloudGetTx=async()=>null,cloudPutTx=()=>{},cloudShare=null;
 const persist=()=>{try{localStorage.setItem('typealong-tr',JSON.stringify([...cache].slice(-800)))}catch{}};
 function keep(id,out){cache.set(id,out);persist();cloudPut(id,out)}
 async function lookup(id){
@@ -498,7 +499,7 @@ async function translate(to='en'){
   $('msg').textContent='Translated by machine, so some lines may be inaccurate.';
 }
 $('mode').onchange=$('src').onchange=()=>{retryAt=0;if(input)parse(input)};
-function setLines(l){base=l.filter(x=>!x.talk);l=weave(base);setTimeout(panel);setTimeout(remember);clearTimeout(timer);clearInterval(tick);timer=0;logged=false;$('clock').textContent='';hits={};misses={};badWords=new Set();shown=false;if(!l.length){$('found').textContent='';$('swap').hidden=true}$('tout').hidden=true;$('tmsg').textContent='';job++;lastJ=-1;lines=l;i=0;keys=good=chars=time=0;waiting=false;show()}
+function setLines(l){base=l.filter(x=>!x.talk);l=weave(base);setTimeout(panel);setTimeout(()=>showSaved());setTimeout(remember);clearTimeout(timer);clearInterval(tick);timer=0;logged=false;$('clock').textContent='';hits={};misses={};badWords=new Set();shown=false;if(!l.length){$('found').textContent='';$('swap').hidden=true}$('tout').hidden=true;$('tmsg').textContent='';job++;lastJ=-1;lines=l;i=0;keys=good=chars=time=0;waiting=false;show()}
 const style=()=>$('style').value;
 function want(){
   const s=lines[i]?.s||'';
@@ -764,6 +765,12 @@ $('translatebtn').onclick=async()=>{
   const engine=$('engine').value,to=$('tlang').value,mine=job,source=base.map(l=>({t:l.t,s:l.o||l.s})),wasTimed=timed;
   if(AI[engine]&&!ai.keys[engine])return $('engine').onchange();
   const kind=language({plainLyrics:source.map(l=>l.s).join('\n')}),from=$('src').value||SCRIPTS[kind]||(kind==='English'?'en':'Autodetect');
+  // A finished translation of the same words is loaded, not translated again
+  const before=await findSaved(cur||await textKey(source),to);
+  if(mine!==job)return;
+  if(before&&(engine==='auto'||before.engine===nameOf(engine))&&sameWords(before.lines,source)){
+    showResult(before.lines,before.engine,'Loaded the saved translation. Nothing was translated again.');return;
+  }
   $('translatebtn').disabled=true;$('tout').hidden=true;
   try{
     let out,used=[];
@@ -772,16 +779,64 @@ $('translatebtn').onclick=async()=>{
       only:engine==='auto'?null:engine,prefix:AI[engine]?engine+'|':'',alive:()=>mine===job,
       progress:(who,n,total)=>$('tmsg').textContent=`${who}: line ${n} of ${total}…`}));
     if(mine!==job)return;
-    result=source.map((l,k)=>({t:l.t,o:l.s,s:out[k]||l.s,timed:wasTimed}));
-    $('tlines').replaceChildren(...result.map(r=>{
-      const p=document.createElement('p'),o=document.createElement('div'),t=document.createElement('div');
-      o.textContent=(wasTimed?clock(r.t)+' ':'')+r.o;t.textContent=r.s;t.style.color='var(--hi)';
-      p.append(o,t);return p}));
-    $('tout').hidden=false;
-    $('tmsg').textContent=from===to?'The text is already in that language.':`Done using ${used.join(', then ')||'your saved translations'}. Machine translation can have mistakes.`;
+    const done=source.map((l,k)=>({t:l.t,o:l.s,s:out[k]||l.s,timed:wasTimed}));
+    const who=used.join(', then ');
+    showResult(done,who,from===to?'The text is already in that language.':`Done using ${who||'your saved translations'}. Saved, so it will not need translating again. Machine translation can have mistakes.`);
+    if(from!==to)saveTx(cur||await textKey(source),to,who,done);
   }catch(e){
     if(mine===job)$('tmsg').textContent=(engine==='auto'?e.message:nameOf(engine)+' could not translate')+'. See Translator priority in Settings.';
   }finally{$('translatebtn').disabled=false}
+};
+// Finished translations, one per video and language
+const txKnown=new Map();
+const textKey=async list=>'text-'+(await hash('tx',list.map(l=>l.s).join('\n'))).slice(0,32);
+const sameWords=(a,b)=>a.map(x=>x.o).join('\n')===b.map(x=>x.s).join('\n');
+const localTx=()=>{try{return JSON.parse(localStorage.getItem('typealong-tx'))||{}}catch{return{}}};
+function readTx(d){
+  try{
+    const lines=JSON.parse(d.data);
+    return lines.length&&lines.every(l=>typeof l.o==='string'&&typeof l.s==='string')?{lines,engine:String(d.engine||'')}:null;
+  }catch{return null}
+}
+async function findSaved(video,to){
+  const key=video+'_'+to;
+  if(!txKnown.has(key)){
+    const d=localTx()[key]||await cloudGetTx(key);
+    txKnown.set(key,d?readTx(d):null);
+  }
+  return txKnown.get(key);
+}
+function saveTx(video,to,engine,lines){
+  const key=video+'_'+to,d={engine,data:JSON.stringify(lines)},all=localTx();
+  delete all[key];all[key]=d;
+  try{localStorage.setItem('typealong-tx',JSON.stringify(Object.fromEntries(Object.entries(all).slice(-60))))}catch{}
+  txKnown.set(key,{lines,engine});cloudPutTx(key,d);
+}
+let shown2=null;
+function showResult(lines,engine,message){
+  result=lines;shown2={video:cur,to:$('tlang').value,engine,lines};
+  $('tlines').replaceChildren(...lines.map(r=>{
+    const p=document.createElement('p'),o=document.createElement('div'),t=document.createElement('div');
+    o.textContent=(r.timed?clock(r.t)+' ':'')+r.o;t.textContent=r.s;t.style.color='var(--hi)';
+    p.append(o,t);return p}));
+  $('tout').hidden=false;$('tmsg').textContent=message;
+  $('tshare').hidden=!cur;
+}
+// Shows an already saved translation as soon as its video is opened
+async function showSaved(){
+  if(!cur||!$('tlang').value)return;
+  const video=cur,to=$('tlang').value,found=await findSaved(video,to);
+  if(found&&cur===video&&$('tlang').value===to)showResult(found.lines,found.engine,'A saved translation was found for this video.');
+}
+$('tlang').onchange=()=>{$('tout').hidden=true;$('tmsg').textContent='';showSaved()};
+$('toriginal').onclick=()=>{
+  const stamp=t=>`[${Math.floor(t/60)}:${(t%60).toFixed(2)}] `;
+  if(result.length)parse(result.map(r=>(r.timed?stamp(r.t):'')+r.o).join('\n'));
+};
+$('tshare').onclick=async()=>{
+  if(!cloudShare)return $('tmsg').textContent='Sign in with Google in the Account tab to share.';
+  if(!shown2?.video||!confirm('Everyone who opens this video will see these words and this translation. Share only text you are allowed to share.'))return;
+  $('tmsg').textContent=await cloudShare(shown2.video+'_'+shown2.to,{engine:shown2.engine,data:JSON.stringify(shown2.lines)});
 };
 $('tdl').onclick=()=>download('translation.txt','data:text/plain;charset=utf-8,'+encodeURIComponent(result.map(r=>(r.timed?clock(r.t)+' ':'')+r.o+'\n'+r.s).join('\n\n')));
 $('ttypeit').onclick=()=>{
@@ -1274,6 +1329,12 @@ function bucket(uid,b){
   if(!buckets.has(k))buckets.set(k,getDoc(bucketRef(uid,b)).then(d=>d.exists()?{...d.data()}:{}).catch(e=>{buckets.delete(k);throw e}));
   return buckets.get(k);
 }
+// Own saved translation first, then one shared by someone for everybody
+cloudGetTx=async key=>{
+  const read=async path=>{try{const d=await getDoc(doc(db,...path));return d.exists()?d.data():null}catch{return null}};
+  const find=async()=>(user&&await read(['users',user.uid,'transcripts',key]))||await read(['shared',key]);
+  return Promise.race([find(),new Promise(done=>setTimeout(done,4000,null))]);
+};
 function flush(){
   clearTimeout(timerId);
   for(const [k,data] of pending){const [uid,b]=k.split('/');setDoc(bucketRef(uid,b),data,{merge:true}).catch(fail)}
@@ -1317,6 +1378,7 @@ cloudCol=c=>{
   c.uid=user.uid;
   setDoc(colRef(c.id),{name:c.name,songs:c.songs,parent:c.parent||'',deleted:!!c.deleted,updated:c.updated||0}).catch(fail);
 };
+cloudPutTx=(key,d)=>{if(user)setDoc(doc(db,'users',user.uid,'transcripts',key),d).catch(fail)};
 async function syncCols(uid){
   const snap=await getDocs(collection(db,'users',uid,'collections'));
   if(user?.uid!==uid)return;
@@ -1364,6 +1426,11 @@ async function sync(){
 
 onAuthStateChanged(auth,u=>{
   user=u;
+  txKnown.clear();
+  cloudShare=u?async(key,d)=>{
+    try{await setDoc(doc(db,'shared',key),{...d,by:u.uid});return 'Shared with all visitors.'}
+    catch(e){return e.code==='permission-denied'?'Someone already shared this one, or the new Firestore rules are not published.':'Could not share: '+(e.code||e.message)}
+  }:null;
   if(!u){cloudKeys=null;ai=localAI();showAI()}
   $('gin').hidden=!!u;$('gout').hidden=!u;
   if(u){sync().then(()=>syncCols(u.uid)).catch(fail);syncKeys(u.uid).catch(fail)}else note('Not signed in to cloud.');
