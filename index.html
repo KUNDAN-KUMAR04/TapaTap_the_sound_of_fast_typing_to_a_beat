@@ -84,6 +84,8 @@ dialog .card{margin-bottom:10px}
 <select id="results" aria-label="Lyrics matches"><option>No lyrics searched yet</option></select>
 <label for="lang">Lyrics language first</label>
 <select id="lang"><option value="Auto">Auto detect</option><option>English</option><option>Hindi or Marathi</option><option>Bengali</option><option>Punjabi</option><option>Gujarati</option><option>Odia</option><option>Tamil</option><option>Telugu</option><option>Kannada</option><option>Malayalam</option><option>Romanised or other Latin</option><option>Other script</option></select>
+<button class="alt" id="listen">🎧 No lyrics? Let Gemini write them from the video</button>
+<div id="listenmsg" role="status"></div>
 <button class="alt" id="save">★ Save this song</button></section>
 <section class="card"><h2>2. Language</h2>
 <label for="mode">Show lyrics as</label>
@@ -283,7 +285,7 @@ function language(m){
   return words.filter(w=>common.has(w)).length/(words.length||1)>.2?'English':'Romanised or other Latin';
 }
 function showMatches(){
-  if(!matches.length){setLines([]);$('results').replaceChildren(new Option('No matches'));return $('msg').textContent='No lyrics found. Shorten the song name, or add your own below.'}
+  if(!matches.length){setLines([]);$('results').replaceChildren(new Option('No matches'));return $('msg').textContent='No lyrics found. Shorten the song name, or use "Let Gemini write them from the video".'}
   let want=$('lang').value;
   if(want==='Auto'){
     const count={};
@@ -554,6 +556,31 @@ $('tap').onclick=()=>{
   lastJ=i;$('type').focus();
 };
 $('find').onclick=find;
+// Gemini can listen to a public YouTube video and write the words with timing
+$('listen').onclick=async()=>{
+  const say=t=>$('listenmsg').textContent=t,id=cur||readLink($('url').value).id;
+  if(!id)return say('Load a YouTube video first.');
+  if(!ai.keys.gemini){ai.provider='gemini';showAI();$('aimsg').textContent='This needs a Gemini key. Paste it, then click Save key.';return $('settings').showModal()}
+  const what=$('kind').value==='song'?'sung lyrics':'spoken words';
+  say('Gemini is listening. This can take a minute or two…');$('listen').disabled=true;
+  try{
+    const model=ai.models.gemini||AI.gemini.model;
+    const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',
+      headers:{'content-type':'application/json','x-goog-api-key':ai.keys.gemini.trim()},
+      body:JSON.stringify({contents:[{role:'user',parts:[
+        {file_data:{file_uri:'https://www.youtube.com/watch?v='+id}},
+        {text:`Transcribe the ${what} in this video, in the original language and its own script. One short line per row, each starting with its start time as [mm:ss.xx]. Do not translate, explain or guess words you cannot hear.`}]}]})});
+    if(!r.ok)throw new Error(r.status===429?'Gemini limit reached. Try again later.':r.status===401||r.status===403?'Gemini rejected the key.':'Gemini error '+r.status+'. The video must be public; also check the model name in Settings.');
+    const c=(await r.json()).candidates?.[0];
+    let text=(c?.content?.parts||[]).filter(x=>!x.thought).map(x=>x.text||'').join('').trim();
+    if(!text)throw new Error(c?.finishReason==='RECITATION'?'Gemini declined to write out this song, usually because it is published work. Paste lyrics under "Add your own lyrics".':'Gemini returned no words for this video.');
+    if(id!==(cur||readLink($('url').value).id))return say('The video changed, so the result was not used.');
+    text=text.replace(/^```\w*|```$/g,'');
+    if(!/\[\d+:\d+/.test(text))text=readTranscript(text);
+    parse(text);
+    say(c.finishReason==='MAX_TOKENS'?'The video is long, so only the first part was written.':'Done. AI can mishear words, so check them. Then click Save this song.');
+  }catch(e){say(e.message)}finally{$('listen').disabled=false}
+};
 function state(text){$('state').textContent=text+' ('+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})+')'}
 const AI={
   gemini:{name:'Google Gemini',model:'gemini-3.5-flash-lite'},
