@@ -1,0 +1,160 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SunoType: all songs</title>
+<style>
+:root{color-scheme:light;--bg:#eef0fb;--card:#fff;--ink:#1d1b4b;--dim:#6d6c92;--hi:#5b3df5}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#15132e;--card:#211e45;--ink:#eeedff;--dim:#a5a3c9;--hi:#a795ff}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:1200px;margin:auto;padding:16px}
+a{color:var(--hi);font-weight:700}
+.bar{display:flex;gap:10px;flex-wrap:wrap;align-items:center;margin:12px 0}
+h1{margin:0;flex:1}
+input,select,button{font:inherit;padding:9px 12px;border-radius:8px;border:1px solid var(--dim);background:var(--card);color:var(--ink)}
+button{cursor:pointer}button.main{background:var(--hi);border-color:var(--hi);color:var(--bg)}
+#search{flex:1;min-width:200px}
+h2{margin:26px 0 8px;border-bottom:2px solid var(--hi)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:14px}
+.song{background:var(--card);border-radius:12px;padding:12px;display:flex;flex-direction:column;gap:8px;min-width:0}
+.song img{width:100%;aspect-ratio:16/9;object-fit:cover;border-radius:8px}
+.song b{overflow-wrap:anywhere}.song small{color:var(--dim)}
+.song div{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:auto}
+</style>
+</head>
+<body>
+<main>
+<div class="bar"><h1>All songs</h1><a href="index.html">← Practise typing</a><button id="signin" hidden>Sign in with Google</button></div>
+<div class="bar">
+<input id="search" placeholder="Search by song name" aria-label="Search by song name">
+<select id="cat" aria-label="Category"><option value="">All categories</option></select>
+<select id="lang" aria-label="Language"><option value="">All languages</option></select>
+<button id="publish" hidden>Share my saved songs here</button>
+</div>
+<div id="msg" role="status">Loading songs…</div>
+<div id="list"></div>
+<div class="bar"><button id="more" hidden>Show more songs</button></div>
+</main>
+<script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
+import {getAuth,GoogleAuthProvider,signInWithPopup,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
+import {getFirestore,doc,getDoc,setDoc,deleteDoc,collection,getDocs,query,orderBy,limit,startAfter} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+
+const app=initializeApp({
+  apiKey:'AIzaSyAoSCxoUjf4snzoVtgq926FyK9mGGQOBos',
+  authDomain:'tapatapthesound.firebaseapp.com',
+  projectId:'tapatapthesound',
+  storageBucket:'tapatapthesound.firebasestorage.app',
+  messagingSenderId:'776156003326',
+  appId:'1:776156003326:web:868a5b06dc30b7dca1deaf'
+});
+const auth=getAuth(app),db=getFirestore(app);
+const $=id=>document.getElementById(id);
+const CATEGORIES=['Devotional','Film','Folk','Pop','Classical','Children','Other'];
+const PAGE=60;
+let user=null,admin=false,items=[],last=null;
+const say=t=>$('msg').textContent=t;
+
+// The same library the main page uses
+let who='';
+try{const u=sessionStorage.getItem('typealong-current');if(u)who=':'+u}catch{}
+const KEY='typealong-songs'+who;
+const library=()=>{try{return JSON.parse(localStorage.getItem(KEY))||[]}catch{return[]}};
+
+async function add(x){
+  try{
+    let song={id:x.id,title:x.title,kind:'song',raw:'',offset:0,best:0,updated:Date.now()};
+    if(user){
+      const ref=doc(db,'users',user.uid,'songs',x.id),old=await getDoc(ref);
+      if(old.exists()&&!old.data().deleted)song={id:x.id,...old.data(),uid:user.uid};
+      else{const {id,...data}=song;await setDoc(ref,data);song.uid=user.uid}
+    }
+    const songs=library();
+    if(!songs.some(s=>s.id===x.id))localStorage.setItem(KEY,JSON.stringify([song,...songs]));
+    say(`Added "${x.title}" to your library.${user?'':' Sign in to keep it on all your devices.'}`);
+    render();
+  }catch(e){say('Could not add the song: '+(e.code||e.message))}
+}
+
+function el(tag,text,cls){const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e}
+function card(x,have){
+  const box=el('article','','song'),img=el('img'),row=el('div');
+  img.src=`https://i.ytimg.com/vi/${x.id}/mqdefault.jpg`;img.alt='';img.loading='lazy';
+  const play=el('a','▶ Practise');play.href='index.html?v='+x.id;
+  const save=el('button',have?'✓ In your library':'+ Add to my library',have?'':'main');
+  save.disabled=have;save.onclick=()=>add(x);
+  row.append(play,save);
+  if(admin||x.by===user?.uid){
+    const del=el('button','Remove');
+    del.onclick=async()=>{
+      if(del.textContent==='Remove')return del.textContent='Confirm remove';
+      try{await deleteDoc(doc(db,'catalog',x.id));items=items.filter(i=>i!==x);render()}catch(e){say('Could not remove: '+(e.code||e.message))}
+    };
+    row.append(del);
+  }
+  box.append(img,el('b',x.title),el('small',x.language),row);
+  return box;
+}
+
+function render(){
+  const have=new Set(library().map(s=>s.id)),text=$('search').value.trim().toLowerCase();
+  const picked=$('lang').value;
+  $('lang').replaceChildren(new Option('All languages',''),...[...new Set(items.map(x=>x.language))].sort().map(l=>new Option(l,l)));
+  $('lang').value=picked;
+  const shown=items.filter(x=>x.title.toLowerCase().includes(text)&&(!$('cat').value||x.category===$('cat').value)&&(!$('lang').value||x.language===$('lang').value));
+  const sections=CATEGORIES.flatMap(c=>{
+    // Videos of the same song sit next to each other
+    const group=shown.filter(x=>x.category===c).sort((a,b)=>a.title.localeCompare(b.title));
+    if(!group.length)return[];
+    const grid=el('div','','grid');grid.append(...group.map(x=>card(x,have.has(x.id))));
+    return[el('h2',`${c} (${group.length})`),grid];
+  });
+  $('list').replaceChildren(...sections);
+  if(!shown.length)$('list').textContent=items.length?'No loaded song matches. Try "Show more songs".':'No songs have been shared yet.';
+}
+
+async function load(){
+  $('more').disabled=true;
+  try{
+    const parts=[orderBy('added','desc'),...(last?[startAfter(last)]:[]),limit(PAGE)];
+    const snap=await getDocs(query(collection(db,'catalog'),...parts));
+    last=snap.docs.at(-1)||last;
+    for(const d of snap.docs){
+      const x=d.data();
+      if(/^[\w-]{11}$/.test(d.id)&&!items.some(i=>i.id===d.id))
+        items.push({id:d.id,title:String(x.title||'Untitled'),category:CATEGORIES.includes(x.category)?x.category:'Other',language:String(x.language||'Unknown'),by:x.by});
+    }
+    $('more').hidden=snap.docs.length<PAGE;
+    say('');render();
+  }catch(e){say('Could not load songs: '+(e.code||e.message)+'. Check that the new Firestore rules are published.')}
+  $('more').disabled=false;
+}
+
+$('cat').append(...CATEGORIES.map(c=>new Option(c,c)));
+for(const id of ['search','cat','lang'])$(id).oninput=render;
+$('more').onclick=load;
+$('signin').onclick=()=>signInWithPopup(auth,new GoogleAuthProvider()).catch(e=>say('Sign-in problem: '+e.code));
+// Songs saved before this page existed are only listed if their owner asks
+$('publish').onclick=async()=>{
+  const songs=library().filter(s=>(s.kind||'song')==='song'&&(!s.uid||s.uid===user.uid));
+  if(!songs.length)return say('You have no saved songs on this device.');
+  if(!confirm(`Show ${songs.length} saved song name(s) and video links to everyone?`))return;
+  let done=0;
+  for(const s of songs)try{
+    await setDoc(doc(db,'catalog',s.id),{title:String(s.title||'Untitled').slice(0,120),category:'Other',language:'Unknown',by:user.uid,added:Date.now()});done++;
+  }catch{}
+  say(`${done} song(s) added. Others were already listed.`);
+  items=[];last=null;load();
+};
+onAuthStateChanged(auth,async u=>{
+  user=u;admin=false;
+  $('signin').hidden=!!u;$('publish').hidden=!u;
+  render();
+  if(u)try{admin=(await getDoc(doc(db,'admins',u.uid))).exists();render()}catch{}
+});
+load();
+</script>
+</body>
+</html>

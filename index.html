@@ -79,7 +79,7 @@ dialog .card{margin-bottom:10px}
 </head>
 <body>
 <main>
-<header><div class="head-actions"><h1>SunoType</h1><a class="coffee" href="https://buymeacoffee.com/shivkundan0" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a></div><div class="row url"><input id="url" placeholder="Paste a YouTube link" aria-label="YouTube link"><select id="kind" aria-label="Video type" style="flex:none"><option value="song">Song</option><option value="talk">Lecture or conversation</option></select><button id="load">Load song</button></div><button class="alt" id="opensettings">⚙ Settings</button></header>
+<header><div class="head-actions"><h1>SunoType</h1><a class="coffee" href="https://buymeacoffee.com/shivkundan0" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a></div><div class="row url"><input id="url" placeholder="Paste a YouTube link" aria-label="YouTube link"><select id="kind" aria-label="Video type" style="flex:none"><option value="song">Song</option><option value="talk">Lecture or conversation</option></select><button id="load">Load song</button></div><a href="browse.html" style="color:var(--hi);font-weight:700">🎵 Browse all songs</a><button class="alt" id="opensettings">⚙ Settings</button></header>
 <aside class="left">
 <section class="card"><h2>1. Find lyrics</h2>
 <input id="q" placeholder="Song name and artist" aria-label="Song name and artist">
@@ -89,6 +89,7 @@ dialog .card{margin-bottom:10px}
 <select id="lang"><option value="Auto">Auto detect</option><option>English</option><option>Hindi or Marathi</option><option>Bengali</option><option>Punjabi</option><option>Gujarati</option><option>Odia</option><option>Tamil</option><option>Telugu</option><option>Kannada</option><option>Malayalam</option><option>Romanised or other Latin</option><option>Other script</option></select>
 <button class="alt" id="listen">🎧 No lyrics? Let Gemini write them from the video</button>
 <div id="listenmsg" role="status"></div>
+<label>Category <select id="category"><option>Other</option><option>Devotional</option><option>Film</option><option>Folk</option><option>Pop</option><option>Classical</option><option>Children</option></select></label>
 <button class="alt" id="save">★ Save this song</button></section>
 <section class="card"><h2>Fix or share lyrics</h2>
 <button id="editlyrics">✏ Edit these lyrics</button>
@@ -110,7 +111,7 @@ dialog .card{margin-bottom:10px}
 <label>Translate with <select id="engine"></select></label>
 <label>Into <select id="tlang"></select></label>
 <button id="translatebtn">Translate</button>
-<label><input type="checkbox" id="sharing" checked> Share song lyrics and translations I make, so others don't have to (needs Google sign-in)</label>
+<label><input type="checkbox" id="sharing" checked> Share with everyone: songs I save go on the public song list, with lyrics and translations I make (needs Google sign-in)</label>
 <div id="tmsg" role="status"></div>
 <div id="tout" hidden>
 <div id="tlines" dir="auto" style="max-height:340px;overflow:auto"></div>
@@ -293,13 +294,26 @@ async function find(){
   $('msg').textContent='Searching for lyrics…';
   try{
     const full=$('q').value,short=full.split(/ [-–:] /)[0].trim();
-    for(const name of new Set([full,short,short.split(/\s+/).slice(0,2).join(' ')])){
+    // Words like "Telugu" or "movie" in a title are rarely part of the song's name
+    const tidy=x=>x.replace(/\b(telugu|hindi|tamil|kannada|malayalam|punjabi|bengali|marathi|movie|film)\b/gi,' ').replace(/\s+/g,' ').trim();
+    const name1=tidy(short),movie=tidy(full.split(/ [-–—:|] /)[1]||'');
+    const main=[movie&&name1?name1+' '+movie:'',name1,tidy(full),full,name1.split(/\s+/).slice(0,2).join(' ')];
+    // Titles often put the song name after "|" or "-", so try the other parts too
+    const title=player?.getVideoData?.().video_id===cur?player.getVideoData().title:'';
+    const parts=title&&full===songName(title)?title.split(/[|｜]| [-–—:] /).map(songName).filter(p=>p.length>3).slice(0,5):[];
+    const length=player?.getDuration?.()||0,video=cur;
+    let other='';
+    for(const name of new Set([...main,...parts].filter(Boolean))){
       const r=await fetch('https://lrclib.net/api/search?q='+encodeURIComponent(name));
       if(!r.ok)throw 0;
       matches=(await r.json()).filter(m=>m.syncedLyrics||m.plainLyrics);
-      if(matches.length)break;
+      // A match found from another part of the title must also be about as long as the video
+      if(!main.includes(name))matches=matches.filter(m=>length&&Math.abs(m.duration-length)<40);
+      if(matches.length){if(!main.includes(name))other=name;break}
     }
+    if(video!==cur)return;
     showMatches();
+    if(other&&matches.length)$('msg').textContent=`Found by searching "${other}". Check that it is the right song.`;
   }catch{$('msg').textContent='The lyrics service did not respond. Try again, or add your own below.'}
 }
 const SCRIPTS={'Hindi or Marathi':'hi','Bengali':'bn','Punjabi':'pa','Gujarati':'gu','Odia':'or','Tamil':'ta','Telugu':'te','Kannada':'kn','Malayalam':'ml'};
@@ -428,6 +442,7 @@ const cache=new Map(saved);
 // Filled in by the Firebase script at the bottom. Until then they do nothing, so the site works without it.
 let cloudGet=async()=>null,cloudPut=()=>{},cloudSave=()=>{},cloudRemove=()=>{};
 let cloudGetTx=async()=>null,cloudPutTx=()=>{},cloudShare=null;
+let cloudList=()=>{};
 let cloudVersions=null,cloudRate=null,cloudReport=null,cloudDrop=null,cloudReports=null,me=null;
 const persist=()=>{try{localStorage.setItem('typealong-tr',JSON.stringify([...cache].slice(-800)))}catch{}};
 function keep(id,out){cache.set(id,out);persist();cloudPut(id,out)}
@@ -1349,11 +1364,17 @@ function record(){
   if(song&&wpm>song.best){song.best=wpm;song.updated=Date.now();cloudSave(song);store()}
   if(!shown&&keys){shown=true;report()}
 }
+function songLanguage(){
+  if(srcCode())return $('src').value==='x'?$('otherlang').value.trim():$('src').selectedOptions[0].text.split(' (')[0];
+  const kind=lines.length?language({plainLyrics:base.map(l=>l.o||l.s).join('\n')}):'Unknown';
+  return kind==='Romanised or other Latin'?'English letters':kind;
+}
 $('save').onclick=()=>{
   if(!cur)return $('msg').textContent='Load a video first, then save.';
   songs=songs.filter(x=>x.id!==cur);
   songs.unshift({id:cur,title:$('q').value||'Untitled song',kind:$('kind').value,raw:lines.length?raw:'',offset:$('offset').value,best:0,updated:Date.now()});
   cloudSave(songs[0]);
+  if($('sharing').checked&&$('kind').value==='song')cloudList(cur,{title:songs[0].title,category:$('category').value,language:songLanguage()});
   store();$('msg').textContent=lines.length?'Saved to My songs.':'Saved without lyrics. Add them later and save again.';
 };
 const CKEY='typealong-cols'+who;
@@ -1428,7 +1449,10 @@ $('coldel').onclick=()=>{
 function playSong(x){
   if(!window.YT||!YT.Player)return $('msg').textContent='YouTube is still loading. Try again in a moment.';
   $('kind').value=x.kind||'song';seen=x.id;open_(x.id);$('q').value=x.title;$('offset').value=x.offset;parse(x.raw);
-  if(!x.raw){input='';$('msg').textContent='Saved without lyrics. Add them, then save again.'}
+  if(!x.raw){
+    input='';$('msg').textContent='Saved without lyrics. Looking for them…';
+    loadShared(x.id).then(found=>{if(!found&&cur===x.id&&!lines.length)find()});
+  }
   $('url').value='https://youtu.be/'+x.id;$('practice').scrollIntoView();
 }
 // Previous and Next walk through the chosen collection; otherwise the YouTube playlist
@@ -1642,6 +1666,11 @@ cloudCol=c=>{
   if(!user)return;
   c.uid=user.uid;
   setDoc(colRef(c.id),{name:c.name,songs:c.songs,parent:c.parent||'',deleted:!!c.deleted,updated:c.updated||0}).catch(fail);
+};
+// The public song list. The first person to add a video owns its entry
+cloudList=(id,s)=>{
+  if(!user||!/^[\w-]{11}$/.test(id))return;
+  setDoc(doc(db,'catalog',id),{title:s.title.slice(0,120),category:s.category,language:s.language.slice(0,40),by:user.uid,added:Date.now()}).catch(()=>{});
 };
 cloudPutTx=(key,d)=>{if(user)setDoc(doc(db,'users',user.uid,'transcripts',key),d).catch(fail)};
 async function syncCols(uid){
