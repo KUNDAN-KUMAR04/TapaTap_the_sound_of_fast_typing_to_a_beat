@@ -69,6 +69,9 @@ dialog{background:var(--card);color:var(--ink);border:1px solid var(--dim);borde
 dialog .card{margin-bottom:10px}
 @media(max-width:1000px){main{grid-template-columns:minmax(0,1fr);grid-template-areas:"head" "stage" "right" "left"}}
 .focus main{grid-template-columns:minmax(0,1fr)}
+#caution{border:1px solid #c98a00;background:color-mix(in srgb,#ffcc00 18%,var(--card));border-radius:10px;padding:8px 12px;margin:10px 0}
+#versions,#reports{list-style:none;margin:0;padding:0}#versions li,#reports li{border-top:1px solid color-mix(in srgb,var(--dim) 35%,transparent);padding:8px 0;display:flex;flex-wrap:wrap;gap:6px}
+#versions li>div,#reports li>div{flex:1 0 100%}#versions select{flex:1;width:auto}
 #order{list-style:none;margin:0;padding:0}#order li{display:flex;gap:6px;align-items:center;margin:6px 0}#order li>div{flex:1}#order small{display:block;color:var(--dim)}
 .row.tools select{flex:none;width:auto}
 #type{margin:8px 0}
@@ -99,6 +102,7 @@ dialog .card{margin-bottom:10px}
 <label>Translate with <select id="engine"></select></label>
 <label>Into <select id="tlang"></select></label>
 <button id="translatebtn">Translate</button>
+<label><input type="checkbox" id="sharing" checked> Share song lyrics and translations I make, so others don't have to (needs Google sign-in)</label>
 <div id="tmsg" role="status"></div>
 <div id="tout" hidden>
 <div id="tlines" dir="auto" style="max-height:340px;overflow:auto"></div>
@@ -113,6 +117,10 @@ dialog .card{margin-bottom:10px}
 <button id="backup">Set up backup translator</button>
 <small id="backupmsg" role="status">For desktop Chrome or Edge. Takes over if MyMemory stops.</small>
 <details><summary>Usage history</summary><div id="hist" style="white-space:pre-line"></div></details></div></section>
+<section class="card"><h2>Versions from everyone</h2>
+<button class="alt" id="showversions">Show versions of this song</button>
+<small>⚠ Visitors and AI make these. Check the words before you rely on them. Rate them so the best comes first.</small>
+<div id="vmsg" role="status"></div><ul id="versions"></ul></section>
 <section class="card"><h2>3. Add your own text</h2>
 <details id="tbox"><summary>Add a transcript (lectures, talks)</summary>
 <p>On YouTube, open the video's description, choose Show transcript, then copy it all. SRT or VTT text also works.</p>
@@ -131,6 +139,7 @@ dialog .card{margin-bottom:10px}
 <button id="words">Practise without a song</button><button id="prev">Previous video</button><button id="nextv">Next video</button><button id="again">Restart (Esc)</button><button id="focus">Focus mode</button><button id="theme">Light / dark</button>
 <label><input type="checkbox" id="sound"> Key sounds</label></div>
 <div id="video"></div>
+<div id="caution" role="status" hidden></div>
 <p id="msg" role="status">Paste a YouTube link and load your song.</p>
 <p><span id="found"></span> <button id="swap" hidden></button></p>
 <progress id="bar" max="1" value="0" aria-label="Time left in this line" style="width:100%"></progress>
@@ -184,6 +193,8 @@ dialog .card{margin-bottom:10px}
 <button id="signout">Sign out</button> <button id="deluser">Delete my account</button></div>
 <button class="alt" id="export">Back up my data to a file</button>
 <label>Restore from a backup <input type="file" id="import" accept=".json"></label>
+<small id="myid"></small>
+<div id="adminbox" class="pane" hidden><h2>Admin</h2><button class="alt" id="showreports">Show reports</button><ul id="reports"></ul></div>
 <small>Scores are saved in this browser only. Songs, collections, translations and AI keys go to your private cloud space when you sign in with Google. Lyrics search by LRCLIB.</small></section>
 </aside>
 </main>
@@ -260,7 +271,7 @@ function fillTitle(){
   if(added)return;
   setLines([]);
   const kept=auto[cur];
-  if(kept){parse(kept.text);$('msg').textContent='Loaded from your browser. Click Find lyrics to search again.'}else find();
+  if(kept){parse(kept.text);$('msg').textContent='Loaded from your browser. Click Find lyrics to search again.'}else loadShared(cur).then(found=>{if(!found&&cur===v.video_id&&!lines.length)find()});
 }
 
 async function find(){
@@ -399,6 +410,7 @@ const cache=new Map(saved);
 // Filled in by the Firebase script at the bottom. Until then they do nothing, so the site works without it.
 let cloudGet=async()=>null,cloudPut=()=>{},cloudSave=()=>{},cloudRemove=()=>{};
 let cloudGetTx=async()=>null,cloudPutTx=()=>{},cloudShare=null;
+let cloudVersions=null,cloudRate=null,cloudReport=null,cloudDrop=null,cloudReports=null,me=null;
 const persist=()=>{try{localStorage.setItem('typealong-tr',JSON.stringify([...cache].slice(-800)))}catch{}};
 function keep(id,out){cache.set(id,out);persist();cloudPut(id,out)}
 async function lookup(id){
@@ -499,7 +511,7 @@ async function translate(to='en'){
   $('msg').textContent='Translated by machine, so some lines may be inaccurate.';
 }
 $('mode').onchange=$('src').onchange=()=>{retryAt=0;if(input)parse(input)};
-function setLines(l){base=l.filter(x=>!x.talk);l=weave(base);setTimeout(panel);setTimeout(()=>showSaved());setTimeout(remember);clearTimeout(timer);clearInterval(tick);timer=0;logged=false;$('clock').textContent='';hits={};misses={};badWords=new Set();shown=false;if(!l.length){$('found').textContent='';$('swap').hidden=true}$('tout').hidden=true;$('tmsg').textContent='';job++;lastJ=-1;lines=l;i=0;keys=good=chars=time=0;waiting=false;show()}
+function setLines(l){base=l.filter(x=>!x.talk);l=weave(base);setTimeout(panel);setTimeout(()=>showSaved());$('caution').hidden=true;$('versions').replaceChildren();$('vmsg').textContent='';setTimeout(remember);clearTimeout(timer);clearInterval(tick);timer=0;logged=false;$('clock').textContent='';hits={};misses={};badWords=new Set();shown=false;if(!l.length){$('found').textContent='';$('swap').hidden=true}$('tout').hidden=true;$('tmsg').textContent='';job++;lastJ=-1;lines=l;i=0;keys=good=chars=time=0;waiting=false;show()}
 const style=()=>$('style').value;
 function want(){
   const s=lines[i]?.s||'';
@@ -578,6 +590,7 @@ $('find').onclick=find;
 $('listen').onclick=async()=>{
   const say=t=>$('listenmsg').textContent=t,id=cur||readLink($('url').value).id;
   if(!id)return say('Load a YouTube video first.');
+  if(!lines.length&&await loadShared(id))return say('Loaded from the cloud. Gemini was not needed.');
   if(!ai.keys.gemini){ai.provider='gemini';showAI();$('aimsg').textContent='This needs a Gemini key. Paste it, then click Save key.';return $('settings').showModal()}
   const what=$('kind').value==='song'?'sung lyrics':'spoken words';
   say('Gemini is listening. This can take a minute or two…');$('listen').disabled=true;
@@ -597,6 +610,7 @@ $('listen').onclick=async()=>{
     text=text.replace(/^```\w*|```$/g,'');
     if(!/\[\d+:\d+/.test(text))text=readTranscript(text);
     parse(text);
+    if(c.finishReason!=='MAX_TOKENS')shareLyrics(id,text);
     say(c.finishReason==='MAX_TOKENS'?'The video is long, so only the first part was written.':'Done. AI can mishear words, so check them. Then click Save this song.');
   }catch(e){say(e.message)}finally{$('listen').disabled=false}
 };
@@ -782,7 +796,10 @@ $('translatebtn').onclick=async()=>{
     const done=source.map((l,k)=>({t:l.t,o:l.s,s:out[k]||l.s,timed:wasTimed}));
     const who=used.join(', then ');
     showResult(done,who,from===to?'The text is already in that language.':`Done using ${who||'your saved translations'}. Saved, so it will not need translating again. Machine translation can have mistakes.`);
-    if(from!==to)saveTx(cur||await textKey(source),to,who,done);
+    if(from!==to){
+      saveTx(cur||await textKey(source),to,who,done);
+      if(canShare())cloudShare(cur+'_'+to,{engine:who,data:JSON.stringify(done)});
+    }
   }catch(e){
     if(mine===job)$('tmsg').textContent=(engine==='auto'?e.message:nameOf(engine)+' could not translate')+'. See Translator priority in Settings.';
   }finally{$('translatebtn').disabled=false}
@@ -802,7 +819,8 @@ async function findSaved(video,to){
   const key=video+'_'+to;
   if(!txKnown.has(key)){
     const d=localTx()[key]||await cloudGetTx(key);
-    txKnown.set(key,d?readTx(d):null);
+    const tx=d&&readTx(d);
+    txKnown.set(key,tx?{...tx,shared:d.shared}:null);
   }
   return txKnown.get(key);
 }
@@ -826,12 +844,96 @@ function showResult(lines,engine,message){
 async function showSaved(){
   if(!cur||!$('tlang').value)return;
   const video=cur,to=$('tlang').value,found=await findSaved(video,to);
-  if(found&&cur===video&&$('tlang').value===to)showResult(found.lines,found.engine,'A saved translation was found for this video.');
+  if(found&&cur===video&&$('tlang').value===to)showResult(found.lines,found.engine,found.shared?'⚠ Shared translation. It may have mistakes; see other versions below.':'A saved translation was found for this video.');
 }
 $('tlang').onchange=()=>{$('tout').hidden=true;$('tmsg').textContent='';showSaved()};
 $('toriginal').onclick=()=>{
   const stamp=t=>`[${Math.floor(t/60)}:${(t%60).toFixed(2)}] `;
   if(result.length)parse(result.map(r=>(r.timed?stamp(r.t):'')+r.o).join('\n'));
+};
+// Only songs tied to a video are shared automatically. Lectures and talks stay private.
+const canShare=()=>!!(cloudShare&&cur&&$('sharing').checked&&$('kind').value==='song');
+try{$('sharing').checked=localStorage.getItem('typealong-share')!=='off'}catch{}
+$('sharing').onchange=()=>{try{localStorage.setItem('typealong-share',$('sharing').checked?'on':'off')}catch{}};
+function shareLyrics(video,text){
+  if(canShare()&&video===cur&&text.trim()&&text.length<100000)cloudShare(video+'_lyrics',{engine:'lyrics',data:text});
+}
+async function loadShared(video){
+  if(!video||$('kind').value!=='song')return false;
+  const d=await cloudGetTx(video+'_lyrics');
+  if(!d||typeof d.data!=='string'||cur&&cur!==video||lines.length)return false;
+  parse(d.data);$('msg').textContent='Lyrics loaded from the cloud. Click Find lyrics to search instead.';
+  if(d.shared)warn();
+  return true;
+}
+function warn(){
+  $('caution').textContent='⚠ These words were shared by a visitor and may have mistakes. See "Versions from everyone" to compare or report.';
+  $('caution').hidden=false;
+}
+async function showVersions(){
+  if(!cur)return $('vmsg').textContent='Load a video first.';
+  if(!cloudVersions)return $('vmsg').textContent='The cloud is not ready. Try again in a moment.';
+  const video=cur,to=$('tlang').value,lang=$('tlang').selectedOptions[0].text.split(':')[0];
+  $('vmsg').textContent='Looking in the cloud…';
+  try{
+    const [words,meanings]=await Promise.all([cloudVersions(video+'_lyrics'),cloudVersions(video+'_'+to)]);
+    if(cur!==video)return;
+    const all=[...words.map(v=>({...v,type:'Lyrics',key:video+'_lyrics'})),...meanings.map(v=>({...v,type:lang+' translation',key:video+'_'+to}))];
+    $('vmsg').textContent=all.length?'Best rated first.':'No shared versions yet. Make one and it will help others.';
+    $('versions').replaceChildren(...all.map(versionRow));
+  }catch(e){$('vmsg').textContent='Could not load versions: '+(e.code||e.message)+'. Check that the new Firestore rules are published.'}
+}
+function button(text,click){const b=document.createElement('button');b.className='alt';b.textContent=text;b.onclick=click;return b}
+// Asks for a second click before doing something that cannot be undone
+function sure(text,action){const b=button(text,()=>{if(b.textContent===text)return b.textContent='Confirm '+text.toLowerCase();action()});return b}
+function versionRow(v){
+  const li=document.createElement('li'),info=document.createElement('div'),mine=v.by===me?.uid;
+  const who=mine?'you':'visitor '+String(v.by||'').slice(0,4);
+  info.textContent=`${v.type} by ${who} (${v.engine==='lyrics'?'added text':v.engine||'unknown'}) · ${v.count?`★ ${v.avg.toFixed(1)} from ${v.count}`:'not rated yet'}`;
+  li.append(info,button('Use',()=>useVersion(v)));
+  if(!mine){
+    const rate=document.createElement('select');rate.setAttribute('aria-label','Rate this version');
+    rate.replaceChildren(new Option('Rate…',''),...[5,4,3,2,1].map(n=>new Option('★'.repeat(n),n)));
+    rate.onchange=async()=>{
+      if(!me)return $('vmsg').textContent='Sign in with Google in the Account tab to rate.';
+      try{await cloudRate(v.key,v.id,+rate.value);txKnown.clear();await showVersions()}
+      catch(e){$('vmsg').textContent='Could not save your rating: '+(e.code||e.message)}
+    };
+    li.append(rate,button('Report',async()=>{
+      if(!me)return $('vmsg').textContent='Sign in with Google in the Account tab to report.';
+      const reason=prompt('What is wrong? (wrong words, bad translation, offensive, copyright…)')?.trim();
+      if(!reason)return;
+      try{await cloudReport(v.key,v.id,reason.slice(0,300));$('vmsg').textContent='Thank you. The admin will check it.'}
+      catch(e){$('vmsg').textContent=e.code==='permission-denied'?'You already reported this one.':'Could not report: '+(e.code||e.message)}
+    }));
+  }
+  if(mine||me?.admin)li.append(sure('Remove',async()=>{
+    try{await cloudDrop(v.key,v.id);txKnown.clear();await showVersions()}catch(e){$('vmsg').textContent='Could not remove: '+(e.code||e.message)}
+  }));
+  return li;
+}
+function useVersion(v){
+  if(v.type==='Lyrics'){const rows=[...$('versions').children];parse(v.data);$('versions').replaceChildren(...rows);warn();return}
+  const tx=readTx(v);
+  if(!tx)return $('vmsg').textContent='This version is damaged.';
+  txKnown.set(v.key,{...tx,shared:true});
+  showResult(tx.lines,tx.engine,'⚠ Shared translation. It may have mistakes.');
+  $('tout').scrollIntoView({block:'nearest'});
+}
+$('showversions').onclick=showVersions;
+$('showreports').onclick=async()=>{
+  try{
+    const items=await cloudReports();
+    $('reports').replaceChildren(...items.map(r=>{
+      const li=document.createElement('li'),info=document.createElement('div');
+      info.textContent=`${r.key}: ${r.reason}`;
+      li.append(info,button('Open video',()=>{$('url').value='https://youtu.be/'+String(r.key).slice(0,11);$('load').click()}),
+        sure('Remove version',async()=>{await cloudDrop(r.key,r.version);await cloudReports(r.id);li.remove()}),
+        button('Dismiss',async()=>{await cloudReports(r.id);li.remove()}));
+      return li;
+    }));
+    if(!items.length)$('reports').textContent='No reports.';
+  }catch(e){$('reports').textContent='Could not load reports: '+(e.code||e.message)}
 };
 $('tshare').onclick=async()=>{
   if(!cloudShare)return $('tmsg').textContent='Sign in with Google in the Account tab to share.';
@@ -1188,7 +1290,7 @@ $('rate').onchange=()=>player?.setPlaybackRate?.(+$('rate').value);
 $('size').onchange=()=>$('line').style.fontSize=$('size').value;
 $('easy').onchange=()=>{if(lines[i])show()};
 $('results').onchange=e=>pick(e.target.value);
-$('use').onclick=()=>parse($('own').value);
+$('use').onclick=()=>{parse($('own').value);shareLyrics(cur,$('own').value)};
 const KEY='typealong-songs'+who;
 let songs=[];
 try{songs=JSON.parse(localStorage.getItem(KEY))||[]}catch{}
@@ -1302,7 +1404,7 @@ $('url').value='https://youtu.be/Glhmg77LfAo';
 <script type="module">
 import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js';
 import {getAuth,GoogleAuthProvider,signInWithPopup,signOut,onAuthStateChanged} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js';
-import {getFirestore,doc,getDoc,setDoc,collection,getDocs} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
+import {getFirestore,doc,getDoc,setDoc,deleteDoc,collection,getDocs,query,limit,getAggregateFromServer,count,average} from 'https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js';
 
 // These values are meant to be public. Your data is protected by the Firestore rules.
 const app=initializeApp({
@@ -1329,11 +1431,41 @@ function bucket(uid,b){
   if(!buckets.has(k))buckets.set(k,getDoc(bucketRef(uid,b)).then(d=>d.exists()?{...d.data()}:{}).catch(e=>{buckets.delete(k);throw e}));
   return buckets.get(k);
 }
-// Own saved translation first, then one shared by someone for everybody
+// Shared versions: shared/{video_language}/versions/{author-contentHash}, each with one star vote per person
+const versions=key=>collection(db,'shared',key,'versions');
+const votes=(key,id)=>collection(db,'shared',key,'versions',id,'votes');
+cloudVersions=async key=>{
+  const [snap,old]=await Promise.all([getDocs(query(versions(key),limit(20))),getDoc(doc(db,'shared',key))]);
+  const found=snap.docs.map(d=>({...d.data(),id:d.id}));
+  if(old.exists())found.push({...old.data(),id:'legacy'}); // shared before versions existed
+  await Promise.all(found.map(async v=>{
+    const a=(await getAggregateFromServer(votes(key,v.id),{n:count(),avg:average('stars')})).data();
+    v.count=a.n;v.avg=a.avg||0;
+  }));
+  // Few votes count for less, so one 5 star vote does not beat many good ones
+  const score=v=>(v.avg*v.count+9)/(v.count+3);
+  return found.sort((a,b)=>score(b)-score(a));
+};
+cloudRate=(key,id,stars)=>setDoc(doc(db,'shared',key,'versions',id,'votes',user.uid),{stars});
+cloudReport=(key,version,reason)=>setDoc(doc(db,'reports',`${key}_${version}_${user.uid}`),{key,version,reason,reporter:user.uid});
+cloudDrop=async(key,id)=>{
+  if(id==='legacy')return deleteDoc(doc(db,'shared',key));
+  if(me?.admin)await Promise.all((await getDocs(votes(key,id))).docs.map(d=>deleteDoc(doc(db,'shared',key,'versions',id,'votes',d.id))));
+  await deleteDoc(doc(db,'shared',key,'versions',id));
+};
+// Admin only: lists reports, or removes one when given its id
+cloudReports=async id=>id?deleteDoc(doc(db,'reports',id))
+  :(await getDocs(query(collection(db,'reports'),limit(50)))).docs.map(d=>({...d.data(),id:d.id}));
+// Own saved translation first, then the best rated shared one
 cloudGetTx=async key=>{
-  const read=async path=>{try{const d=await getDoc(doc(db,...path));return d.exists()?d.data():null}catch{return null}};
-  const find=async()=>(user&&await read(['users',user.uid,'transcripts',key]))||await read(['shared',key]);
-  return Promise.race([find(),new Promise(done=>setTimeout(done,4000,null))]);
+  const find=async()=>{
+    try{
+      if(user){const own=await getDoc(doc(db,'users',user.uid,'transcripts',key));if(own.exists())return own.data()}
+      const [best]=await cloudVersions(key);
+      return best?{...best,shared:best.by!==user?.uid}:null;
+    }catch{return null}
+  };
+  return Promise.race([find(),new Promise(done=>setTimeout(done,5000,null))]);
 };
 function flush(){
   clearTimeout(timerId);
@@ -1428,9 +1560,16 @@ onAuthStateChanged(auth,u=>{
   user=u;
   txKnown.clear();
   cloudShare=u?async(key,d)=>{
-    try{await setDoc(doc(db,'shared',key),{...d,by:u.uid});return 'Shared with all visitors.'}
-    catch(e){return e.code==='permission-denied'?'Someone already shared this one, or the new Firestore rules are not published.':'Could not share: '+(e.code||e.message)}
+    try{
+      const id=u.uid+'-'+(await hash('v',d.data)).slice(0,16);
+      await setDoc(doc(db,'shared',key,'versions',id),{engine:d.engine,data:d.data,by:u.uid});
+      return 'Shared with all visitors.';
+    }catch(e){return e.code==='permission-denied'?'Already shared, or the new Firestore rules are not published.':'Could not share: '+(e.code||e.message)}
   }:null;
+  me=u?{uid:u.uid,admin:false}:null;
+  $('adminbox').hidden=true;$('versions').replaceChildren();
+  $('myid').textContent=u?'Your ID: '+u.uid:'';
+  if(u)getDoc(doc(db,'admins',u.uid)).then(d=>{if(me?.uid===u.uid&&d.exists()){me.admin=true;$('adminbox').hidden=false}}).catch(()=>{});
   if(!u){cloudKeys=null;ai=localAI();showAI()}
   $('gin').hidden=!!u;$('gout').hidden=!u;
   if(u){sync().then(()=>syncCols(u.uid)).catch(fail);syncKeys(u.uid).catch(fail)}else note('Not signed in to cloud.');
