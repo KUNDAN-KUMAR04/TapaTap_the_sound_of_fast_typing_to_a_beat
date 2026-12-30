@@ -86,7 +86,7 @@ dialog .card{margin-bottom:10px}
 <button id="find">Find lyrics</button>
 <select id="results" aria-label="Lyrics matches"><option>No lyrics searched yet</option></select>
 <label for="lang">Lyrics language first</label>
-<select id="lang"><option value="Auto">Auto detect</option><option>English</option><option>Hindi or Marathi</option><option>Bengali</option><option>Punjabi</option><option>Gujarati</option><option>Odia</option><option>Tamil</option><option>Telugu</option><option>Kannada</option><option>Malayalam</option><option>Romanised or other Latin</option><option>Other script</option></select>
+<select id="lang"><option value="Auto">Auto detect</option><option>English</option><option>Hindi or Marathi</option><option>Bengali</option><option>Punjabi</option><option>Gujarati</option><option>Odia</option><option>Tamil</option><option>Telugu</option><option>Kannada</option><option>Malayalam</option><option>Urdu</option><option>Romanised or other Latin</option><option>Other script</option></select>
 <button class="alt" id="listen">🎧 No lyrics? Let Gemini write them from the video</button>
 <div id="listenmsg" role="status"></div>
 <label>Category <select id="category"><option>Other</option><option>Devotional</option><option>Film</option><option>Folk</option><option>Pop</option><option>Classical</option><option>Children</option></select></label>
@@ -100,7 +100,7 @@ dialog .card{margin-bottom:10px}
 <div id="lyricsmsg" role="status"></div></section>
 <section class="card"><h2>2. Language</h2>
 <label for="src">The words are in</label>
-<select id="src"><option value="">Auto detect</option><option value="sa">Sanskrit (any script)</option><option value="sa-te">Sanskrit mixed with Telugu</option><option value="sa-hi">Sanskrit mixed with Hindi</option><option value="te">Telugu</option><option value="hi">Hindi</option><option value="lmn">Banjara (Lambadi, Gor Boli)</option><option value="x">Another language…</option></select>
+<select id="src"><option value="">Auto detect</option><option value="sa">Sanskrit (any script)</option><option value="sa-te">Sanskrit mixed with Telugu</option><option value="sa-hi">Sanskrit mixed with Hindi</option><optgroup label="South"><option value="te">Telugu</option><option value="ta">Tamil</option><option value="kn">Kannada</option><option value="ml">Malayalam</option><option value="tcy">Tulu</option></optgroup><optgroup label="North and West"><option value="hi">Hindi</option><option value="mr">Marathi</option><option value="pa">Punjabi</option><option value="gu">Gujarati</option><option value="ur">Urdu</option><option value="bho">Bhojpuri</option><option value="raj">Rajasthani</option><option value="kok">Konkani</option></optgroup><optgroup label="East"><option value="bn">Bengali</option><option value="or">Odia</option><option value="as">Assamese</option></optgroup><option value="lmn">Banjara (Lambadi, Gor Boli)</option><option value="x">Another language…</option></select>
 <input id="otherlang" placeholder="Name of the language" aria-label="Name of the language" maxlength="40" hidden>
 <label for="mode">Show lyrics as</label>
 <select id="mode"><option value="english">English translation</option><option value="roman" selected>Hinglish, Tanglish, Tenglish</option><option value="hi">Meaning in Hinglish, English letters</option><option value="mr">Meaning in Marathi, English letters</option><option value="gu">Meaning in Gujarati, English letters</option><option value="pa">Meaning in Punjabi, English letters</option><option value="bn">Meaning in Bengali, English letters</option><option value="or">Meaning in Odia, English letters</option><option value="as">Meaning in Assamese, English letters</option><option value="te">Meaning in Tenglish</option><option value="ta">Meaning in Tanglish</option><option value="kn">Meaning in Kanglish</option><option value="ml">Meaning in Manglish</option><option value="original">Original</option><optgroup label="Same words, different letters"><option value="sc-te">Telugu letters</option><option value="sc-hi">Hindi (Devanagari) letters</option><option value="sc-kn">Kannada letters</option><option value="sc-ml">Malayalam letters</option></optgroup></select>
@@ -147,6 +147,14 @@ dialog .card{margin-bottom:10px}
 <select id="lesson" aria-label="Typing lessons"><option value="">Lessons</option><option value="asdfghjkl">Home row</option><option value="qwertyuiop">Top row</option><option value="zxcvbnm">Bottom row</option><option value="1234567890">Numbers</option></select>
 <button id="words">Practise without a song</button><button id="prev">Previous video</button><button id="nextv">Next video</button><button id="again">Restart (Esc)</button><button id="focus">Focus mode</button><button id="theme">Light / dark</button>
 <label><input type="checkbox" id="sound"> Key sounds</label></div>
+<details class="card" id="help"><summary><b>How to use</b></summary>
+<ol style="text-align:left;margin:0">
+<li>Paste a YouTube link and click <b>Load song</b>.</li>
+<li>No lyrics? Type the song name and click <b>Find lyrics</b>, or add your own.</li>
+<li>Press play and type each line.</li>
+<li>Use <b>Translate</b> to see the meaning in your language.</li>
+<li>Click <b>Save this song</b> to keep it.</li>
+</ol></details>
 <div id="video"></div>
 <label id="sibbox" hidden>Other videos of this song <select id="siblings"></select></label>
 <div id="caution" role="status" hidden></div>
@@ -193,7 +201,9 @@ dialog .card{margin-bottom:10px}
 <ul id="songs"></ul></section>
 <section class="card pane" id="tab-stats" hidden><h2>My progress</h2><label>Daily goal (practice sessions) <input type="number" id="goal" min="1" max="50" value="3"></label>
 <progress id="goalbar" max="3" value="0" style="width:100%" aria-label="Daily goal"></progress><div id="goaltext" role="status"></div>
-<div id="progress" style="white-space:pre-line"></div><svg id="graph" viewBox="0 0 100 40" role="img" aria-label="Speed over recent sessions"><polyline fill="none" stroke="var(--hi)" stroke-width="1.5"/></svg></section>
+<div id="progress" style="white-space:pre-line"></div>
+<h2>My difficult words</h2><div id="hardwords"></div>
+<div class="row"><button id="hardgo">Practise these words</button><button class="alt" id="hardclear">Clear list</button></div><svg id="graph" viewBox="0 0 100 40" role="img" aria-label="Speed over recent sessions"><polyline fill="none" stroke="var(--hi)" stroke-width="1.5"/></svg></section>
 <section class="card pane" id="tab-me" hidden><h2>Account</h2>
 <div id="cloud" class="pane"><button id="gin">Sign in with Google (cloud save)</button> <button id="gout" hidden>Sign out of cloud</button><div id="cloudmsg" role="status">Not signed in to cloud.</div></div>
 <div id="account" class="pane"><b id="hello"></b>
@@ -316,12 +326,13 @@ async function find(){
     if(other&&matches.length)$('msg').textContent=`Found by searching "${other}". Check that it is the right song.`;
   }catch{$('msg').textContent='The lyrics service did not respond. Try again, or add your own below.'}
 }
-const SCRIPTS={'Hindi or Marathi':'hi','Bengali':'bn','Punjabi':'pa','Gujarati':'gu','Odia':'or','Tamil':'ta','Telugu':'te','Kannada':'kn','Malayalam':'ml'};
+const SCRIPTS={'Hindi or Marathi':'hi','Bengali':'bn','Punjabi':'pa','Gujarati':'gu','Odia':'or','Tamil':'ta','Telugu':'te','Kannada':'kn','Malayalam':'ml','Urdu':'ur'};
 const common=new Set('the you and i to a me my it in of that is on your be we so for dont im all but love know with this just like what'.split(' '));
 function language(m){
   const t=(m.plainLyrics||m.syncedLyrics).replace(/\[.*?\]/g,'');
   const letters=(t.match(/\p{L}/gu)||[]).length||1;
-  const found=Object.keys(SCRIPTS).find((n,k)=>[...t].filter(c=>Math.floor((c.charCodeAt(0)-0x900)/0x80)===k).length/letters>.3);
+  if((t.match(/\p{Script=Arabic}/gu)||[]).length/letters>.3)return 'Urdu';
+  const found=Object.keys(SCRIPTS).slice(0,9).find((n,k)=>[...t].filter(c=>Math.floor((c.charCodeAt(0)-0x900)/0x80)===k).length/letters>.3);
   if(found)return found;
   if((t.match(/\p{Script=Latin}/gu)||[]).length/letters<.5)return 'Other script';
   const words=t.toLowerCase().replace(/['\u2019]/g,'').match(/\p{L}+/gu)||[];
@@ -386,14 +397,32 @@ const toScript=(t,to)=>t.replace(INDIC,w=>[...w].map(c=>{
 // The language picked under "The words are in". Empty means detect it.
 const srcCode=()=>$('src').value!=='x'?$('src').value:$('otherlang').value.trim()?'x:'+$('otherlang').value.trim():'';
 // MyMemory and the browser translator cannot handle these, so only AI is used
-const needsAI=c=>c.includes('-')||c==='lmn'||c.startsWith('x:');
+const needsAI=c=>c.includes('-')||['lmn','tcy','bho','raj'].includes(c)||c.startsWith('x:');
+// Tamil writes one letter for several sounds, so the spelling depends on the letters around it
+function tamil(parts){
+  const was=parts.map(p=>p.l);
+  parts.forEach((p,k)=>{
+    const a=parts[k-1],twin=a&&a.v===''&&was[k-1]===p.l,bare=p.v==='';
+    const nasal=a&&a.v===''&&[0x19,0x1e,0x23,0x28,0x29,0x2e].includes(was[k-1]),vowel=a&&a.v!=='';
+    if(p.l===0x1a){if(twin)a.c='';p.c=twin?'ch':nasal?'j':'s'}
+    else if(p.l===0x24)p.c=twin||bare?'th':nasal||vowel?'dh':'th';
+    else if(p.l===0x1f){if(!twin&&!bare&&(nasal||vowel))p.c='d'}
+    else if(p.l===0x15){if(!twin&&!bare&&(nasal||vowel))p.c='g'}
+    else if(p.l===0x2a){if(nasal)p.c='b'}
+    else if(p.l===0x31){if(twin){a.c='t';p.c='r'}else if(a&&a.v===''&&was[k-1]===0x29)p.c='dr'}
+    if(p.l===0x24&&twin)a.c='t';
+  });
+}
+// Everyday Hindi words that people spell differently from the letters
+const HINDI={'मैं':'main','में':'mein','नहीं':'nahi','हूँ':'hoon','हूं':'hoon','यह':'yeh','वह':'woh','वो':'woh'};
 function romanWord(w){
+  if(!sanskritText&&Object.hasOwn(HINDI,w))return HINDI[w];
   const north=!sanskritText&&w.charCodeAt(0)<0x0B80,parts=[];
   for(const ch of w.replace(/\u0d28\u0d4d\u0d31/g,'\u0d28\u0d4d\u0d1f').normalize('NFC')){
     if(CHILLU[ch]){parts.push({c:CHILLU[ch],v:''});continue}
     const code=ch.charCodeAt(0),o=code&0x7f,p=parts[parts.length-1];
     if(code===0x0964||code===0x0965)continue;
-    if(CONS[o])parts.push({c:CONS[o],v:code>=0x980&&code<0xA00?'o':'a',own:true});
+    if(CONS[o])parts.push({c:CONS[o],v:code>=0x980&&code<0xA00?'o':'a',own:true,l:o});
     else if(VOWEL[o])parts.push({c:'',v:VOWEL[o]});
     else if(SIGN[o]&&p){p.v=SIGN[o];p.own=false}
     else if(o===0x4d&&p){p.v='';p.own=false}
@@ -409,13 +438,20 @@ function romanWord(w){
       if(p.own&&p.v&&a.v&&b.c&&b.v)p.v='';
     }
   }
+  const base=w.charCodeAt(0)&~0x7f;
+  // Telugu, Kannada and Malayalam are usually typed with "th" for the soft t
+  if(base===0x0C00||base===0x0C80||base===0x0D00)for(const p of parts)if(p.l===0x24)p.c='th';
+  if(base===0x0B80)tamil(parts);
   const word=parts.map((p,k)=>{
     if(!p.nasal)return p.c+p.v;
     const next=parts[k+1];
     if(!next)return north?'n':'m';
     return /^[pbm]/.test(next.c)?'m':'n';
   }).join('');
-  return word.length>2?word.replace(/aa$/,'a').replace(/ee$/,'i'):word;
+  const out=word.length>2?word.replace(/aa$/,'a').replace(/ee$/,'i'):word;
+  if(base===0x0D00||base===0x0C80)return out.replace(/thth/g,'tth').replace(/ri/g,m=>/[\u0cc3\u0d43]/.test(w)?'ru':m);
+  if(base!==0x0C00)return out;
+return out.replace(/thth/g,'tth').replace(/jn(?=a|e|i|o|u)/g,m=>w.includes('\u0c1c\u0c4d\u0c1e')?'gn':m).replace(/ri/g,m=>w.includes('\u0c43')?'ru':m);
 }
 const romanise=s=>s.replace(INDIC,romanWord);
 function toLetters(){
@@ -623,6 +659,8 @@ const heard=()=>{
   const c=srcCode();
   if(c==='lmn')return 'which are in Banjara (Lambadi, Gor Boli). Write them in Telugu letters, keeping the Banjara words as sung';
   if(c==='sa')return 'which are in Sanskrit, in its usual script';
+  const known={te:'Telugu',ta:'Tamil',kn:'Kannada',ml:'Malayalam',tcy:'Tulu',hi:'Hindi',mr:'Marathi',pa:'Punjabi',gu:'Gujarati',ur:'Urdu',bho:'Bhojpuri',raj:'Rajasthani',kok:'Konkani',bn:'Bengali',or:'Odia',as:'Assamese'};
+  if(known[c])return `which are in ${known[c]}, in the script usually used for it`;
   if(c.startsWith('x:'))return `which are in the language named ${JSON.stringify(c.slice(2))}, in the script usually used for it`;
   return 'in the original language and its own script';
 };
@@ -690,7 +728,7 @@ async function storeAI(){
   }catch{return 'Could not save the key. It works until you close this page.'}
 }
 async function askAI(list,to,id=ai.provider,from=''){
-  const names={en:'English',hi:'Hindi',pa:'Punjabi',ur:'Urdu',te:'Telugu',ta:'Tamil',kn:'Kannada',ml:'Malayalam',mr:'Marathi',gu:'Gujarati',kok:'Konkani',bn:'Bengali',or:'Odia',as:'Assamese',sa:'Sanskrit',lmn:'Banjara (Lambadi, Gor Boli), written in Telugu letters'};
+  const names={en:'English',hi:'Hindi',pa:'Punjabi',ur:'Urdu',te:'Telugu',ta:'Tamil',kn:'Kannada',ml:'Malayalam',mr:'Marathi',gu:'Gujarati',kok:'Konkani',bn:'Bengali',or:'Odia',as:'Assamese',sa:'Sanskrit',lmn:'Banjara (Lambadi, Gor Boli), written in Telugu letters',ur:'Urdu',tcy:'Tulu',bho:'Bhojpuri',raj:'Rajasthani'};
   const key=(ai.keys[id]||'').trim(),model=ai.models[id]||AI[id].model;
   const hint={sa:'The source is Sanskrit, possibly written in Telugu, Devanagari or another script. ',
     'sa-te':'The source mixes Sanskrit and Telugu, in any script. ','sa-hi':'The source mixes Sanskrit and Hindi, in any script. ',
@@ -1059,7 +1097,7 @@ $('adduser').onclick=()=>enter(true);
 $('signout').onclick=()=>useUser('');
 $('deluser').onclick=()=>{
   if($('deluser').textContent!=='Confirm deletion')return $('deluser').textContent='Confirm deletion';
-  for(const k of ['songs','cols','log','mine','lang','goal'])try{localStorage.removeItem('typealong-'+k+who);localStorage.removeItem('suno-ai'+who)}catch{}
+  for(const k of ['songs','cols','log','mine','lang','goal','words'])try{localStorage.removeItem('typealong-'+k+who);localStorage.removeItem('suno-ai'+who)}catch{}
   delete pins[current];useUser('',users.filter(n=>n!==current));
 };
 try{talks=JSON.parse(localStorage.getItem('typealong-talks'))||{}}catch{}
@@ -1331,11 +1369,49 @@ Missed words: ${[...badWords].slice(0,12).join(', ')||'none'}
 
 ${acc<90?'Tip: slow down until accuracy passes 90%.':'Good accuracy. Now try to type a little faster.'}`;
   if(!logged&&time>5000){logged=true;log.push({d:new Date().toDateString(),w:rate(chars/5),a:acc});log=log.slice(-100);try{localStorage.setItem('typealong-log'+who,JSON.stringify(log))}catch{}progress()}
+  keepWords();
   $('drill').hidden=!badWords.size;
   player?.pauseVideo?.();
   if(!$('result').open)$('result').showModal();
 }
 $('done').onclick=report;
+// Words missed in earlier sessions. Typing one correctly later takes a point off.
+const WKEY='typealong-words'+who;
+let hard={};
+try{hard=JSON.parse(localStorage.getItem(WKEY))||{}}catch{}
+const topWords=()=>Object.keys(hard).sort((a,b)=>hard[b]-hard[a]);
+function showHard(){
+  const words=topWords().slice(0,20);
+  $('hardwords').textContent=words.join(', ')||'None yet. Missed words appear here after a result.';
+  $('hardgo').disabled=$('hardclear').disabled=!words.length;
+}
+function saveHard(){
+  hard=Object.fromEntries(topWords().slice(0,200).map(w=>[w,hard[w]]));
+  try{localStorage.setItem(WKEY,JSON.stringify(hard))}catch{}
+  showHard();
+}
+function keepWords(){
+  const counted=badWords.counted||(badWords.counted=new Set());
+  const typed=lines.slice(0,i).flatMap(l=>l.s.toLowerCase().split(/\s+/).map(w=>w.replace(/[^\p{L}\p{M}']/gu,'')));
+  for(const w of new Set(typed))if(Object.hasOwn(hard,w)&&!badWords.has(w)&&!counted.has(w)){counted.add(w);if(--hard[w]<=0)delete hard[w]}
+  for(const w of badWords)if(!counted.has(w)){counted.add(w);hard[w]=(Object.hasOwn(hard,w)?hard[w]:0)+1}
+  saveHard();
+}
+$('hardgo').onclick=()=>{
+  const words=topWords().slice(0,12).flatMap(w=>[w,w,w]),drill=[];
+  if(!words.length)return;
+  for(let k=0;k<words.length;k+=6)drill.push({s:words.slice(k,k+6).join(' ')});
+  player?.pauseVideo?.();timed=false;raw='';setLines(drill);
+  $('msg').textContent='Practising your difficult words. Load a song again when you finish.';
+  $('practice').scrollIntoView();$('type').focus();
+};
+$('hardclear').onclick=()=>{
+  if($('hardclear').textContent==='Clear list')return $('hardclear').textContent='Confirm clear';
+  $('hardclear').textContent='Clear list';hard={};saveHard();
+};
+showHard();
+// The guide is open on the first visit only
+try{$('help').open=!localStorage.getItem('suno-seen');localStorage.setItem('suno-seen','1')}catch{}
 $('close').onclick=()=>$('result').close();
 $('drill').onclick=()=>{
   const words=[...badWords].flatMap(w=>[w,w,w]),drill=[];
