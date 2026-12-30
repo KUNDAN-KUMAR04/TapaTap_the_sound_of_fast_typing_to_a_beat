@@ -139,6 +139,7 @@ dialog .card{margin-bottom:10px}
 <button id="words">Practise without a song</button><button id="prev">Previous video</button><button id="nextv">Next video</button><button id="again">Restart (Esc)</button><button id="focus">Focus mode</button><button id="theme">Light / dark</button>
 <label><input type="checkbox" id="sound"> Key sounds</label></div>
 <div id="video"></div>
+<label id="sibbox" hidden>Other videos of this song <select id="siblings"></select></label>
 <div id="caution" role="status" hidden></div>
 <p id="msg" role="status">Paste a YouTube link and load your song.</p>
 <p><span id="found"></span> <button id="swap" hidden></button></p>
@@ -511,7 +512,7 @@ async function translate(to='en'){
   $('msg').textContent='Translated by machine, so some lines may be inaccurate.';
 }
 $('mode').onchange=$('src').onchange=()=>{retryAt=0;if(input)parse(input)};
-function setLines(l){base=l.filter(x=>!x.talk);l=weave(base);setTimeout(panel);setTimeout(()=>showSaved());$('caution').hidden=true;$('versions').replaceChildren();$('vmsg').textContent='';setTimeout(remember);clearTimeout(timer);clearInterval(tick);timer=0;logged=false;$('clock').textContent='';hits={};misses={};badWords=new Set();shown=false;if(!l.length){$('found').textContent='';$('swap').hidden=true}$('tout').hidden=true;$('tmsg').textContent='';job++;lastJ=-1;lines=l;i=0;keys=good=chars=time=0;waiting=false;show()}
+function setLines(l){base=l.filter(x=>!x.talk);l=weave(base);setTimeout(panel);setTimeout(()=>showSaved());setTimeout(()=>showSiblings());$('caution').hidden=true;$('versions').replaceChildren();$('vmsg').textContent='';setTimeout(remember);clearTimeout(timer);clearInterval(tick);timer=0;logged=false;$('clock').textContent='';hits={};misses={};badWords=new Set();shown=false;if(!l.length){$('found').textContent='';$('swap').hidden=true}$('tout').hidden=true;$('tmsg').textContent='';job++;lastJ=-1;lines=l;i=0;keys=good=chars=time=0;waiting=false;show()}
 const style=()=>$('style').value;
 function want(){
   const s=lines[i]?.s||'';
@@ -855,14 +856,27 @@ $('toriginal').onclick=()=>{
 const canShare=()=>!!(cloudShare&&cur&&$('sharing').checked&&$('kind').value==='song');
 try{$('sharing').checked=localStorage.getItem('typealong-share')!=='off'}catch{}
 $('sharing').onchange=()=>{try{localStorage.setItem('typealong-share',$('sharing').checked?'on':'off')}catch{}};
-function shareLyrics(video,text){
-  if(canShare()&&video===cur&&text.trim()&&text.length<100000)cloudShare(video+'_lyrics',{engine:'lyrics',data:text});
+const songKey=async name=>sameName(name)?'song-'+(await hash('song',sameName(name))).slice(0,24):'';
+async function shareLyrics(video,text){
+  if(!(canShare()&&video===cur&&text.trim()&&text.length<100000))return;
+  const name=$('q').value;
+  cloudShare(video+'_lyrics',{engine:'lyrics',data:text});
+  const key=await songKey(name);
+  if(key)cloudShare(key+'_lyrics',{engine:'lyrics:'+video,data:text});
 }
 async function loadShared(video){
   if(!video||$('kind').value!=='song')return false;
-  const d=await cloudGetTx(video+'_lyrics');
-  if(!d||typeof d.data!=='string'||cur&&cur!==video||lines.length)return false;
-  parse(d.data);$('msg').textContent='Lyrics loaded from the cloud. Click Find lyrics to search instead.';
+  const stale=()=>cur&&cur!==video||lines.length;
+  let d=await cloudGetTx(video+'_lyrics'),from='Lyrics loaded from the cloud.';
+  if(!d&&!stale()){
+    // Nothing for this video: try another video of the same song, first in your library, then in the cloud
+    const name=sameName($('q').value),twin=name&&songs.find(x=>x.id!==video&&x.raw&&sameName(x.title)===name);
+    if(twin)d={data:twin.raw,shared:true};
+    else{const key=await songKey($('q').value);if(key)d=await cloudGetTx(key+'_lyrics')}
+    from='Lyrics taken from another video of this song. If the timing is off, click "This line starts now".';
+  }
+  if(!d||typeof d.data!=='string'||stale())return false;
+  parse(d.data);$('msg').textContent=from+' Click Find lyrics to search instead.';
   if(d.shared)warn();
   return true;
 }
@@ -876,9 +890,11 @@ async function showVersions(){
   const video=cur,to=$('tlang').value,lang=$('tlang').selectedOptions[0].text.split(':')[0];
   $('vmsg').textContent='Looking in the cloud…';
   try{
-    const [words,meanings]=await Promise.all([cloudVersions(video+'_lyrics'),cloudVersions(video+'_'+to)]);
+    const key=await songKey($('q').value);
+    const [words,meanings,twins]=await Promise.all([cloudVersions(video+'_lyrics'),cloudVersions(video+'_'+to),key?cloudVersions(key+'_lyrics'):[]]);
     if(cur!==video)return;
-    const all=[...words.map(v=>({...v,type:'Lyrics',key:video+'_lyrics'})),...meanings.map(v=>({...v,type:lang+' translation',key:video+'_'+to}))];
+    const all=[...words.map(v=>({...v,type:'Lyrics',key:video+'_lyrics'})),...meanings.map(v=>({...v,type:lang+' translation',key:video+'_'+to})),
+      ...twins.filter(v=>v.engine!=='lyrics:'+video).map(v=>({...v,type:'Lyrics from another video',key:key+'_lyrics'}))];
     $('vmsg').textContent=all.length?'Best rated first.':'No shared versions yet. Make one and it will help others.';
     $('versions').replaceChildren(...all.map(versionRow));
   }catch(e){$('vmsg').textContent='Could not load versions: '+(e.code||e.message)+'. Check that the new Firestore rules are published.'}
@@ -889,8 +905,10 @@ function sure(text,action){const b=button(text,()=>{if(b.textContent===text)retu
 function versionRow(v){
   const li=document.createElement('li'),info=document.createElement('div'),mine=v.by===me?.uid;
   const who=mine?'you':'visitor '+String(v.by||'').slice(0,4);
-  info.textContent=`${v.type} by ${who} (${v.engine==='lyrics'?'added text':v.engine||'unknown'}) · ${v.count?`★ ${v.avg.toFixed(1)} from ${v.count}`:'not rated yet'}`;
+  info.textContent=`${v.type} by ${who} (${String(v.engine).startsWith('lyrics')?'added text':v.engine||'unknown'}) · ${v.count?`★ ${v.avg.toFixed(1)} from ${v.count}`:'not rated yet'}`;
   li.append(info,button('Use',()=>useVersion(v)));
+  const other=/^lyrics:([\w-]{11})$/.exec(v.engine)?.[1];
+  if(other)li.append(button('Watch that video',()=>{$('url').value='https://youtu.be/'+other;$('load').click()}));
   if(!mine){
     const rate=document.createElement('select');rate.setAttribute('aria-label','Rate this version');
     rate.replaceChildren(new Option('Rate…',''),...[5,4,3,2,1].map(n=>new Option('★'.repeat(n),n)));
@@ -913,7 +931,7 @@ function versionRow(v){
   return li;
 }
 function useVersion(v){
-  if(v.type==='Lyrics'){const rows=[...$('versions').children];parse(v.data);$('versions').replaceChildren(...rows);warn();return}
+  if(v.type.startsWith('Lyrics')){const rows=[...$('versions').children];parse(v.data);$('versions').replaceChildren(...rows);warn();return}
   const tx=readTx(v);
   if(!tx)return $('vmsg').textContent='This version is damaged.';
   txKnown.set(v.key,{...tx,shared:true});
@@ -927,7 +945,9 @@ $('showreports').onclick=async()=>{
     $('reports').replaceChildren(...items.map(r=>{
       const li=document.createElement('li'),info=document.createElement('div');
       info.textContent=`${r.key}: ${r.reason}`;
-      li.append(info,button('Open video',()=>{$('url').value='https://youtu.be/'+String(r.key).slice(0,11);$('load').click()}),
+      li.append(info);
+      if(!String(r.key).startsWith('song-'))li.append(button('Open video',()=>{$('url').value='https://youtu.be/'+String(r.key).slice(0,11);$('load').click()}));
+      li.append(
         sure('Remove version',async()=>{await cloudDrop(r.key,r.version);await cloudReports(r.id);li.remove()}),
         button('Dismiss',async()=>{await cloudReports(r.id);li.remove()}));
       return li;
@@ -1315,7 +1335,7 @@ const CKEY='typealong-cols'+who;
 let cols=[],active='',cloudCol=()=>{};
 try{cols=JSON.parse(localStorage.getItem(CKEY))||[]}catch{}
 const liveCols=()=>cols.filter(c=>!c.deleted);
-const activeCol=()=>liveCols().find(c=>c.id===active);
+const activeCol=()=>liveCols().find(c=>c.id===active)||(active.startsWith('same:')?sameGroups().find(c=>c.id===active):undefined);
 function saveCols(){try{localStorage.setItem(CKEY,JSON.stringify(cols))}catch{$('msg').textContent='This browser would not save your collections.'}}
 function changeCol(c){c.updated=Date.now();cloudCol(c);saveCols();list()}
 // Two levels: a collection and its sub-collections. A collection also shows the songs of its subs.
@@ -1324,13 +1344,38 @@ const subsOf=c=>liveCols().filter(x=>x.parent===c.id);
 const tree=()=>liveCols().filter(c=>!parentOf(c)).flatMap(c=>[c,...subsOf(c)]);
 const label2=c=>parentOf(c)?'\u00a0\u00a0\u21b3 '+c.name:c.name;
 const idsIn=c=>[...new Set([c,...subsOf(c)].flatMap(x=>x.songs))];
+// Videos with the same song name belong together
+const sameName=name=>{
+  const k=songName(String(name||'')).toLowerCase()
+    .replace(/\b(remix|cover|slowed|reverb|karaoke|instrumental|version|status|lofi|lo fi|8d|original|new)\b/g,' ')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu,' ').trim();
+  return k.length>3&&k!=='untitled song'?k:'';
+};
+function sameGroups(){
+  const groups=new Map();
+  for(const x of songs){const k=sameName(x.title);if(k)groups.set(k,[...(groups.get(k)||[]),x])}
+  return [...groups].filter(([,g])=>g.length>1).map(([k,g])=>({id:'same:'+k,name:g[0].title,songs:g.map(x=>x.id),auto:true}));
+}
+function showSiblings(){
+  const k=sameName($('q').value),mine=songs.find(x=>x.id===cur);
+  const others=songs.filter(x=>x.id!==cur&&[k,sameName(mine?.title)].filter(Boolean).includes(sameName(x.title)));
+  $('sibbox').hidden=!cur||!others.length;
+  $('siblings').replaceChildren(new Option(`Choose (${others.length})`,''),...others.map((x,n)=>new Option(`${n+1}. ${x.title}${x.raw?'':' (no lyrics yet)'} · ${x.id}`,x.id)));
+}
+$('siblings').onchange=()=>{const x=songs.find(x=>x.id===$('siblings').value);if(x)playSong(x)};
+$('q').addEventListener('change',()=>showSiblings());
 function showCols(){
   if(!activeCol())active='';
   $('colsel').replaceChildren(new Option(`All songs (${songs.length})`,''),...tree().map(c=>new Option(`${label2(c)} (${idsIn(c).filter(id=>songs.some(x=>x.id===id)).length})`,c.id)));
+  const same=sameGroups();
+  if(same.length){
+    const group=document.createElement('optgroup');group.label='Same song, different videos';
+    group.append(...same.map(c=>new Option(`${c.name} (${c.songs.length})`,c.id)));$('colsel').append(group);
+  }
   $('colsel').value=active;
-  $('colren').disabled=$('coldel').disabled=!active;
+  $('colren').disabled=$('coldel').disabled=!active||active.startsWith('same:');
   $('coldel').textContent='Delete';
-  $('colsub').disabled=!active||!!parentOf(activeCol());
+  $('colsub').disabled=!active||active.startsWith('same:')||!!parentOf(activeCol());
 }
 $('colsel').onchange=()=>{active=$('colsel').value;list()};
 $('colnew').onclick=()=>{
@@ -1340,18 +1385,18 @@ $('colnew').onclick=()=>{
   cols.push(c);active=c.id;changeCol(c);
 };
 $('colsub').onclick=()=>{
-  const parent=activeCol();if(!parent)return;
+  const parent=activeCol();if(!parent||parent.auto)return;
   const name=prompt('Name of the sub-collection in '+parent.name)?.trim().slice(0,60);
   if(!name)return;
   const c={id:crypto.randomUUID(),name,songs:[],parent:parent.id};
   cols.push(c);active=c.id;changeCol(c);
 };
 $('colren').onclick=()=>{
-  const c=activeCol(),name=c&&prompt('New name',c.name)?.trim().slice(0,60);
+  const c=activeCol(),name=c&&!c.auto&&prompt('New name',c.name)?.trim().slice(0,60);
   if(name){c.name=name;changeCol(c)}
 };
 $('coldel').onclick=()=>{
-  const c=activeCol();if(!c)return;
+  const c=activeCol();if(!c||c.auto)return;
   if($('coldel').textContent==='Delete')return $('coldel').textContent='Confirm';
   active='';for(const x of [...subsOf(c),c]){x.deleted=true;x.songs=[];changeCol(x)}
 };
@@ -1369,7 +1414,7 @@ function step(by){
   playSong(found[at<0?0:(at+by+found.length)%found.length]);
 }
 function list(){
-  showCols();
+  showCols();showSiblings();
   const col=activeCol();
   const f=$('filter').value.toLowerCase();
   const items=songs.filter(x=>!col||idsIn(col).includes(x.id)).filter(x=>x.title.toLowerCase().includes(f))
@@ -1380,7 +1425,7 @@ function list(){
     del.textContent='Remove';
     del.onclick=()=>{if(del.textContent==='Remove'){del.textContent='Confirm';return}songs=songs.filter(y=>y!==x);cloudRemove(x.id);store()};
     let add;
-    if(col){
+    if(col&&!col.auto){
       add=document.createElement('button');add.textContent='Take out';
       add.onclick=()=>{for(const c of [col,...subsOf(col)])if(c.songs.includes(x.id)){c.songs=c.songs.filter(id=>id!==x.id);changeCol(c)}};
     }else{
