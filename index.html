@@ -87,7 +87,7 @@ main>#allsongs{grid-column:1/-1;grid-row:auto}
 </head>
 <body>
 <main>
-<header><div class="head-actions"><h1>SunoType</h1><a class="coffee" href="https://buymeacoffee.com/shivkundan0" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a></div><div class="row url"><input id="url" placeholder="Paste a YouTube link" aria-label="YouTube link"><select id="kind" aria-label="Video type" style="flex:none"><option value="song">Song</option><option value="talk">Lecture or conversation</option></select><button id="load">Load song</button><select id="sound" aria-label="Where the sound comes from" style="flex:none;width:auto"><option value="youtube">▶ YouTube video</option><option value="file">🎧 My audio file (saves data)</option></select></div><a href="browse.html" style="color:var(--hi);font-weight:700">🎵 Browse all songs</a><button class="alt" id="opensettings">⚙ Settings</button></header>
+<header><div class="head-actions"><h1>SunoType</h1><a class="coffee" href="https://buymeacoffee.com/shivkundan0" target="_blank" rel="noopener noreferrer">☕ Buy me a coffee</a></div><div class="row url"><input id="url" placeholder="Paste a YouTube link" aria-label="YouTube link"><select id="kind" aria-label="Video type" style="flex:none"><option value="song">Song</option><option value="talk">Lecture or conversation</option></select><button id="load">Load song</button><select id="sound" aria-label="Where the sound comes from" style="flex:none;width:auto"><option value="youtube">▶ YouTube video</option><option value="file">🎧 My audio file (saves data)</option><option value="sc">☁ SoundCloud (audio only)</option><option value="silent">🔇 No video or sound (least data)</option></select></div><a href="browse.html" style="color:var(--hi);font-weight:700">🎵 Browse all songs</a><button class="alt" id="opensettings">⚙ Settings</button></header>
 <aside class="left">
 <section class="card" id="quick" aria-label="My music"><h2>⏮ Last played</h2><div id="lastplayed" class="toplist"></div>
 <h2>🔥 Most played</h2><div id="leftmost" class="toplist"></div>
@@ -163,11 +163,15 @@ main>#allsongs{grid-column:1/-1;grid-row:auto}
 <li>Paste a YouTube link and click <b>Load song</b>.</li>
 <li>No lyrics? Type the song name and click <b>Find lyrics</b>, or add your own.</li>
 <li>Press play and type each line.</li>
-<li>To save internet, choose <b>My audio file</b> at the top and pick the song from your device.</li>
+<li>To save internet, choose <b>My audio file</b> at the top and pick the song from your device. <b>SoundCloud</b> plays audio only from a SoundCloud link. <b>No video or sound</b> moves the words by their timing.</li>
 <li>Use <b>Translate</b> to see the meaning in your language.</li>
 <li>Click <b>Save this song</b> to keep it.</li>
 </ol></details>
 <div id="video"></div>
+<div id="silentbox" hidden><div class="row"><button id="splay">▶ Play</button><button class="alt" id="srestart">⏮ From the start</button><span id="stime" role="status"></span></div><small>The words move using the saved timing. No video is loaded.</small></div>
+<div id="scbox" hidden><label>SoundCloud song link <input id="sclink" placeholder="https://soundcloud.com/artist/song" inputmode="url"></label>
+<div class="row"><button id="scuse">Use this link</button><a id="scfind" href="https://soundcloud.com/search/sounds" target="_blank" rel="noopener noreferrer" style="align-self:center;color:var(--hi);font-weight:700">🔎 Search this song on SoundCloud</a></div>
+<div id="scframe"></div><small id="scmsg" role="status"></small></div>
 <div id="audiobox" hidden><label>Choose this song's audio file from your device <input type="file" id="audiofile" accept="audio/*"></label><audio id="audio" controls style="width:100%"></audio><small id="audiomsg" role="status"></small></div>
 <label id="sibbox" hidden>Other videos of this song <select id="siblings"></select></label>
 <div id="caution" role="status" hidden></div>
@@ -306,7 +310,89 @@ const filePlayer={id:'',title:'',
   getPlayerState:()=>!tape.src?-1:tape.ended?0:tape.paused?2:1,
   setPlaybackRate(r){tape.defaultPlaybackRate=tape.playbackRate=r},
   getVideoData(){return{video_id:this.id,title:this.title}},nextVideo(){},previousVideo(){}};
-const audioMode=()=>$('sound').value==='file';
+// Words only: a clock stands in for the player, using the saved timing
+const silentPlayer={id:'',title:'',pos:0,since:0,rate:1,
+  now(){return this.pos+(this.since?(Date.now()-this.since)/1000*this.rate:0)},
+  end:()=>timed&&lines.length?lines.at(-1).t+(+$('offset').value)+8:0,
+  playVideo(){
+    if(!this.end())return $('msg').textContent='Play without video needs timed lyrics. Load or find them first.';
+    if(this.now()>=this.end())this.pos=0;else this.pos=this.now();
+    this.since=Date.now();
+  },
+  pauseVideo(){this.pos=this.now();this.since=0},
+  seekTo(t){this.pos=Math.max(0,t);if(this.since)this.since=Date.now()},
+  getCurrentTime(){return this.now()},getDuration:()=>0,
+  getPlayerState(){return this.end()&&this.now()>=this.end()?0:this.since?1:2},
+  setPlaybackRate(r){this.pos=this.now();if(this.since)this.since=Date.now();this.rate=r},
+  getVideoData(){return{video_id:this.id,title:this.title}},nextVideo(){},previousVideo(){}};
+// SoundCloud's own player stands in for YouTube. It is loaded only when this choice is used
+let scLinks={};
+try{scLinks=JSON.parse(localStorage.getItem('typealong-sc'+who))||{}}catch{}
+let widget=null,scApi=null;
+const scPlayer={id:'',title:'',pos:0,at:0,len:0,playing:false,done:false,
+  playVideo(){widget?.play()},pauseVideo(){widget?.pause()},
+  seekTo(t){this.pos=Math.max(0,t);this.done=false;if(this.playing)this.at=Date.now();widget?.seekTo(this.pos*1000)},
+  getCurrentTime(){return this.pos+(this.playing?Math.min((Date.now()-this.at)/1000,1):0)},
+  getDuration(){return this.len},
+  getPlayerState(){return !widget?-1:this.done?0:this.playing?1:2},
+  setPlaybackRate(){},
+  getVideoData(){return{video_id:this.id,title:this.title}},nextVideo(){},previousVideo(){}};
+function scClear(){
+  try{widget?.pause()}catch{}
+  widget=null;Object.assign(scPlayer,{pos:0,at:0,len:0,playing:false,done:false});$('scframe').replaceChildren();
+}
+function scAddress(text){
+  try{
+    const u=new URL(/^https?:/i.test(text.trim())?text.trim():'https://'+text.trim());
+    if(!/^(www\.|m\.)?soundcloud\.com$/.test(u.hostname)||u.pathname.split('/').filter(Boolean).length<2)return '';
+    return 'https://soundcloud.com'+u.pathname;
+  }catch{return ''}
+}
+function loadWidgetApi(){
+  return scApi||=new Promise((done,fail)=>{
+    const e=document.createElement('script');e.src='https://w.soundcloud.com/player/api.js';
+    e.onload=done;e.onerror=()=>{scApi=null;e.remove();fail()};document.head.append(e);
+  });
+}
+async function scLoad(link){
+  scClear();
+  const id=scPlayer.id;
+  try{await loadWidgetApi()}catch{$('scmsg').textContent='SoundCloud did not load. Check your internet.';return}
+  if(player!==scPlayer||scPlayer.id!==id)return;
+  const f=document.createElement('iframe');f.title='SoundCloud player';f.allow='autoplay';f.width='100%';f.height='166';f.style.border='0';
+  f.src='https://w.soundcloud.com/player/?auto_play=false&visual=false&show_comments=false&url='+encodeURIComponent(link);
+  $('scframe').replaceChildren(f);
+  const w=widget=SC.Widget(f),E=SC.Widget.Events,mine=()=>w===widget;
+  w.bind(E.READY,()=>{if(mine()){w.getDuration(d=>{if(mine())scPlayer.len=d/1000});$('scmsg').textContent='Ready. Press play on the player. If the words come early or late, use the sync button.'}});
+  w.bind(E.PLAY,()=>{if(mine())Object.assign(scPlayer,{playing:true,done:false,at:Date.now()})});
+  w.bind(E.PAUSE,()=>{if(mine()){scPlayer.pos=scPlayer.getCurrentTime();scPlayer.playing=false}});
+  w.bind(E.PLAY_PROGRESS,x=>{if(mine())Object.assign(scPlayer,{pos:x.currentPosition/1000,at:Date.now()})});
+  w.bind(E.FINISH,()=>{if(mine())Object.assign(scPlayer,{playing:false,done:true})});
+  w.bind(E.ERROR,()=>{if(mine())$('scmsg').textContent='SoundCloud cannot play this song here. Try another upload.'});
+}
+$('scuse').onclick=()=>{
+  const link=scAddress($('sclink').value);
+  if(!link)return $('scmsg').textContent='Paste the full song link, like https://soundcloud.com/artist/song';
+  if(player!==scPlayer)return;
+  if(cur){scLinks[cur]=link;try{localStorage.setItem('typealong-sc'+who,JSON.stringify(scLinks))}catch{}}
+  $('scmsg').textContent='Loading…';scLoad(link);
+};
+$('q').addEventListener('input',()=>scSearch());
+function scSearch(){$('scfind').href='https://soundcloud.com/search/sounds'+($('q').value.trim()?'?q='+encodeURIComponent($('q').value.trim()):'')}
+$('scfind').onclick=()=>scSearch();
+// True when YouTube's player is not used at all
+const audioMode=()=>$('sound').value!=='youtube';
+$('splay').onclick=()=>{
+  if(player!==silentPlayer)return;
+  if(silentPlayer.getPlayerState()===1)silentPlayer.pauseVideo();else{silentPlayer.playVideo();$('type').focus()}
+};
+$('srestart').onclick=()=>{if(player===silentPlayer){$('again').click();silentPlayer.seekTo(0)}};
+setInterval(()=>{
+  if(player!==silentPlayer)return;
+  const playing=silentPlayer.getPlayerState()===1,t=Math.min(silentPlayer.now(),silentPlayer.end()||0);
+  $('splay').textContent=playing?'⏸ Pause':'▶ Play';
+  $('stime').textContent=Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+},200);
 // Chosen files are remembered in this browser only; they are never uploaded
 function audioStore(mode,run){
   return new Promise((done,fail)=>{
@@ -328,19 +414,26 @@ function setAudio(file){
   tape.load();filePlayer.setPlaybackRate(+$('rate').value);
 }
 async function openAudio(id){
-  player=filePlayer;filePlayer.id=id;filePlayer.title='';
+  const mode=$('sound').value,stand=mode==='silent'?silentPlayer:mode==='sc'?scPlayer:filePlayer;
+  player=stand;stand.id=id;stand.title='';
+  silentPlayer.pos=0;silentPlayer.since=0;silentPlayer.rate=+$('rate').value;
   setAudio(null);$('audiofile').value='';$('audiomsg').textContent='Choose the audio file for this song.';
+  scClear();
+  if(mode==='sc'){
+    $('sclink').value=scLinks[id]||'';$('scmsg').textContent=scLinks[id]?'Loading…':'Paste the SoundCloud link of this song.';
+    if(scLinks[id])scLoad(scLinks[id]);
+  }
   if(!id)return;
-  try{
+  if(mode==='file')try{
     const file=await audioStore('readonly',s=>s.get(id));
-    if(filePlayer.id!==id)return;
+    if(filePlayer.id!==id||player!==filePlayer)return;
     if(file){setAudio(file);$('audiomsg').textContent='Using the file you chose before. It plays without internet data.'}
   }catch{}
   if(seen===id)return;
   let title='';
   try{const r=await fetch('https://www.youtube.com/oembed?format=json&url='+encodeURIComponent('https://youtu.be/'+id));if(r.ok)title=(await r.json()).title||''}catch{}
-  if(filePlayer.id!==id||cur!==id||player!==filePlayer)return;
-  if(title){filePlayer.title=title;fillTitle()}
+  if(stand.id!==id||cur!==id||player!==stand)return;
+  if(title){stand.title=title;fillTitle()}
   else{seen=id;$('msg').textContent='Type the song name and click Find lyrics.';loadShared(id)}
 }
 $('audiofile').onchange=async()=>{
@@ -349,13 +442,13 @@ $('audiofile').onchange=async()=>{
   $('audiomsg').textContent='Ready. Press play. If the words come early or late, use the sync button.';
   if(cur)try{await audioStore('readwrite',s=>s.put(file,cur))}catch{$('audiomsg').textContent='Ready. This browser could not remember the file, so choose it again next time.'}
 };
-function showSound(){$('video').hidden=audioMode();$('audiobox').hidden=!audioMode()}
+function showSound(){$('video').hidden=audioMode();$('audiobox').hidden=$('sound').value!=='file';$('silentbox').hidden=$('sound').value!=='silent';$('scbox').hidden=$('sound').value!=='sc'}
 $('sound').onchange=()=>{
   try{localStorage.setItem('suno-sound',$('sound').value)}catch{}
   showSound();
   // Remove the YouTube player completely so it stops downloading
-  if(player&&player!==filePlayer){player.destroy?.();$('video').replaceChildren()}
-  else setAudio(null);
+  if(player&&player!==filePlayer&&player!==silentPlayer&&player!==scPlayer){player.destroy?.();$('video').replaceChildren()}
+  else{setAudio(null);silentPlayer.pauseVideo();scClear()}
   player=undefined;
   if(audioMode()||cur)open_(cur);
 };
@@ -1924,7 +2017,7 @@ $('copylink').onclick=async()=>{
   try{await navigator.clipboard.writeText(link);$('lyricsmsg').textContent='Link copied.'}
   catch{$('lyricsmsg').textContent=link}
 };
-try{if(localStorage.getItem('suno-sound')==='file'){$('sound').value='file';showSound();openAudio('')}}catch{}
+try{const kept=localStorage.getItem('suno-sound');if(kept==='file'||kept==='silent'||kept==='sc'){$('sound').value=kept;showSound();openAudio('')}}catch{}
 // A shared link opens its video
 const linked=new URLSearchParams(location.search).get('v');
 if(/^[\w-]{11}$/.test(linked||'')){
