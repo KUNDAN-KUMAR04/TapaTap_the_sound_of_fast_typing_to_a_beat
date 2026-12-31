@@ -64,6 +64,31 @@ service cloud.firestore {
       allow delete: if isAdmin() || (signedIn() && resource.data.by == request.auth.uid);
     }
 
+    // Popular songs: how many signed-in people have played each public song.
+    // The count can only go up by one, and only once for each person
+    match /popular/{videoId} {
+      function newListener() {
+        let mark = /databases/$(database)/documents/popular/$(videoId)/players/$(request.auth.uid);
+        return !exists(mark) && existsAfter(mark);
+      }
+      allow read: if true;
+      allow create: if signedIn()
+        && request.resource.data.keys().hasOnly(['title', 'count'])
+        && request.resource.data.title == get(/databases/$(database)/documents/catalog/$(videoId)).data.title
+        && request.resource.data.count == 1
+        && newListener();
+      allow update: if signedIn()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['count'])
+        && request.resource.data.count == resource.data.count + 1
+        && newListener();
+      allow delete: if isAdmin();
+
+      match /players/{userId} {
+        allow get: if signedIn() && request.auth.uid == userId;
+        allow create: if signedIn() && request.auth.uid == userId && request.resource.data.keys().size() == 0;
+      }
+    }
+
     // Anyone signed in can report once per version. Only admins can read reports
     match /reports/{reportId} {
       allow create: if signedIn()
